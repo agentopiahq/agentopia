@@ -56,7 +56,8 @@ import {
 } from './interact';
 import { fontsReady } from './kit/fonts';
 import { Box3, FONT, Iso, V3, drawOrder, hull, viewToward } from './kit/iso';
-import { ACCENT, MAT, SHEET, hexNum } from './kit/palette';
+import { ACCENT, MAT, SHEET, hexNum, mix } from './kit/palette';
+import { glowOf } from './lights';
 import { CLUTTER_TONES, TerminalRect, clutterFor, terminalRect } from './monitorClutter';
 import { MONITOR_SCREEN, OBJECTS, chairPose } from './objects';
 import { drawObject, measure, partsFor, worldBox } from './objects/bake';
@@ -81,6 +82,7 @@ import {
   TILE,
   TITLE_LETTERING,
   bakeSheet,
+  dressing,
   officeOutline,
   sheetPen,
   sheetPoint,
@@ -118,6 +120,7 @@ import {
   useStyle,
 } from './styles';
 import { lum, parseColor } from './styles/color';
+import { THEMES, activeTheme, themeById, useTheme } from './theme';
 import { UsageBoardState, glanceOf } from './usage';
 import { UsagePanel } from './usagePanel';
 import { Wind } from './wind';
@@ -251,6 +254,62 @@ interface Baked extends Standing {
   canvas?: HTMLCanvasElement;
   /** A canvas re-drawn in place while a drag turns the room, and its texture. */
   draft?: { canvas: HTMLCanvasElement; texture: Texture };
+  /** Its fairy lights, lit over its drawing (see `OfficeObject.lights`). */
+  lights?: Container;
+  bulbs?: LitBulb[];
+}
+
+/** One fairy light as the office lights it: a soft halo under a lit bulb. */
+interface LitBulb {
+  channel: number;
+  halo: Sprite;
+  core: Sprite;
+}
+
+/** The side of the square canvases a bulb's glow and its lit glass are drawn in. */
+const BULB_TEXTURE = 64;
+/** How far a bulb's halo spreads, in bulb radii. */
+const HALO_REACH = 3.6;
+
+/** A bulb's two textures, white for tinting: a halo fading out, and the lit glass. */
+function bulbTextures(): { halo: Texture; core: Texture } {
+  const draw = (stops: Array<[number, string]>, cx: number, cy: number): Texture => {
+    const canvas = document.createElement('canvas');
+    canvas.width = BULB_TEXTURE;
+    canvas.height = BULB_TEXTURE;
+    const g = canvas.getContext('2d') as CanvasRenderingContext2D;
+    const half = BULB_TEXTURE / 2;
+    const paint = g.createRadialGradient(cx, cy, 0, half, half, half);
+    for (const [at, color] of stops) {
+      paint.addColorStop(at, color);
+    }
+    g.fillStyle = paint;
+    g.fillRect(0, 0, BULB_TEXTURE, BULB_TEXTURE);
+    return textureOf(canvas, 1);
+  };
+  const half = BULB_TEXTURE / 2;
+  return {
+    halo: draw(
+      [
+        [0, 'rgba(255,255,255,0.85)'],
+        [0.35, 'rgba(255,255,255,0.32)'],
+        [1, 'rgba(255,255,255,0)'],
+      ],
+      half,
+      half
+    ),
+    // Brightest up and to the right, where the office's light catches every ball.
+    core: draw(
+      [
+        [0, 'rgba(255,255,255,1)'],
+        [0.9, 'rgba(226,226,226,1)'],
+        [0.94, 'rgba(226,226,226,0)'],
+        [1, 'rgba(226,226,226,0)'],
+      ],
+      half * 1.25,
+      half * 0.75
+    ),
+  };
 }
 
 /**
@@ -329,6 +388,8 @@ const ACTOR_HEIGHT = 1.4;
 const STYLE_KEY = 'agentopia.office.style.v1';
 /** Where a viewer's choice of daylight is kept: `local` for its own clock, else the time-lapse. */
 const DAYLIGHT_KEY = 'agentopia.office.daylight.v1';
+/** Where a viewer's theme is kept. */
+const THEME_KEY = 'agentopia.office.theme.v1';
 
 const INK = hexNum(SHEET.ink);
 const PAPER = hexNum(SHEET.paper);
@@ -871,6 +932,14 @@ export class CartoonRenderer {
   private standing: Baked[] = [];
   /** The things hung on the walls, over the sheet and under everything else. */
   private mounted: Baked[] = [];
+  /** The theme's own pieces, and the everyday ones stood aside for them while it is up. */
+  private dressed: { standing: Baked[]; mounted: Baked[]; aside: Baked[] } = {
+    standing: [],
+    mounted: [],
+    aside: [],
+  };
+  /** The fairy lights' shared textures, made the first time anything is lit. */
+  private bulbArt: { halo: Texture; core: Texture } | null = null;
   private wallLayer = new Container();
   /** Rain running down the window glass, drawn live over the windows. */
   private rain = new Graphics();
@@ -996,6 +1065,8 @@ export class CartoonRenderer {
   async mount(host: HTMLElement): Promise<void> {
     // The drawing style this viewer last picked, before anything is drawn.
     useStyle(styleById(localStore()?.getItem(STYLE_KEY)));
+    // And the theme it left the office dressed in.
+    useTheme(themeById(localStore()?.getItem(THEME_KEY)));
     // And whether its sky keeps its own local time.
     this.skyClock.keepLocalTime(localStore()?.getItem(DAYLIGHT_KEY) === 'local');
     await this.app.init({
@@ -1126,6 +1197,7 @@ export class CartoonRenderer {
     for (const baked of this.standing) {
       this.actorLayer.addChild(baked.node);
     }
+    this.dress();
     this.bake(this.wantedResolution(1), 0);
 
     this.readout.label.anchor.set(1, 0);
@@ -1278,6 +1350,72 @@ export class CartoonRenderer {
     this.bake(this.bakedAt || this.wantedResolution(this.world.scale.x || 1), this.yaw);
   }
 
+  /** The themes the office can be dressed in. */
+  themes(): { id: string; label: string; tip: string }[] {
+    return THEMES.map(({ id, label, tip }) => ({ id, label, tip }));
+  }
+
+  /** The theme the office is dressed in now. */
+  themeNow(): string {
+    return activeTheme();
+  }
+
+  /** Dress the office in another theme from now on, and remember it for this viewer. */
+  pickTheme(id: string): void {
+    const theme = themeById(id);
+    try {
+      localStore()?.setItem(THEME_KEY, theme);
+    } catch {
+      // A viewer with no storage keeps the theme for this visit only.
+    }
+    if (!useTheme(theme) || !this.host) {
+      return;
+    }
+    this.dress();
+    this.bake(this.bakedAt || this.wantedResolution(this.world.scale.x || 1), this.yaw);
+  }
+
+  /**
+   * Take the last theme's dressing down and put up the one in force: its
+   * pieces stand among the furniture and hang on the walls like any other,
+   * and the everyday pieces it replaces step aside until it comes down.
+   */
+  private dress(): void {
+    const gone = new Set([...this.dressed.standing, ...this.dressed.mounted]);
+    for (const baked of gone) {
+      const texture = baked.sprite.texture;
+      if (texture !== Texture.EMPTY && texture !== baked.draft?.texture) {
+        texture.destroy(true);
+      }
+      baked.draft?.texture.destroy(true);
+      baked.node.destroy({ children: true });
+    }
+    this.standing = this.standing.filter((baked) => !gone.has(baked));
+    this.mounted = this.mounted.filter((baked) => !gone.has(baked));
+    for (const baked of this.dressed.aside) {
+      this.standing.push(baked);
+      this.actorLayer.addChild(baked.node);
+    }
+
+    const { standing, mounted, replaces } = dressing();
+    const aside = this.standing.filter((baked) => replaces.includes(baked.piece));
+    this.standing = this.standing.filter((baked) => !aside.includes(baked));
+    for (const baked of aside) {
+      this.actorLayer.removeChild(baked.node);
+    }
+    const stood = standing.flatMap((piece) => this.makeParts(piece));
+    for (const baked of stood) {
+      this.standing.push(baked);
+      this.actorLayer.addChild(baked.node);
+    }
+    const hung = mounted.map((piece) => this.makeStanding(piece));
+    for (const baked of hung) {
+      this.mounted.push(baked);
+      this.wallLayer.addChild(baked.node);
+    }
+    this.dressed = { standing: stood, mounted: hung, aside };
+  }
+
   /** The page round the sheet, in the drawing style's paper. */
   private paintDrop(): void {
     const style = activeStyle();
@@ -1359,8 +1497,17 @@ export class CartoonRenderer {
     baked.box = worldBox(probe, print);
   }
 
-  /** A piece's state as it is drawn now, with what only this frame knows. */
+  /**
+   * A piece's state as it is drawn now, with what only this frame knows, and
+   * the theme the office is dressed in, for the pieces that dress up for it.
+   */
   private stateOf = (piece: RoomPiece): PieceState => {
+    const state = this.ownState(piece);
+    const theme = activeTheme();
+    return theme === 'none' ? state : { ...state, theme };
+  };
+
+  private ownState(piece: RoomPiece): PieceState {
     const key = pieceKey(piece);
     const state = this.store.get(key);
     if (piece.name === 'mobileBoard') {
@@ -1380,7 +1527,7 @@ export class CartoonRenderer {
       return { ...state, ...chair };
     }
     return state;
-  };
+  }
 
   /**
    * Pull each desk's chair in under its lead as it sits, on the same curve,
@@ -1457,6 +1604,74 @@ export class CartoonRenderer {
       old.destroy(true);
     }
     baked.sprite.position.set(rect.x, rect.y);
+    this.layLights(baked, yaw);
+  }
+
+  /**
+   * Hang an object's fairy lights over its drawing, where they are from this
+   * yaw: a halo and a lit bulb for each, on the sheet's own coordinates like
+   * the piece's sprite, so they sort, fade and turn with it.
+   */
+  private layLights(baked: Baked, yaw: number): void {
+    const obj = OBJECTS[baked.piece.name];
+    if (!obj.lights) {
+      return;
+    }
+    baked.lights?.destroy({ children: true });
+    const layer = new Container();
+    const probe = this.pen({} as CanvasRenderingContext2D, yaw);
+    probe.place(baked.piece.place.at, baked.piece.place.facing);
+    this.bulbArt ??= bulbTextures();
+    const { halo, core } = this.bulbArt;
+    const lit = (texture: Texture, at: [number, number], size: number, color: string): Sprite => {
+      const sprite = new Sprite(texture);
+      sprite.anchor.set(0.5);
+      sprite.position.set(at[0], at[1]);
+      sprite.width = size;
+      sprite.height = size;
+      sprite.tint = styleHex(color);
+      return sprite;
+    };
+    baked.bulbs = obj.lights(probe, this.stateOf(baked.piece)).map((bulb) => {
+      const at = probe.P(bulb.at);
+      const r = bulb.r * TILE;
+      return {
+        channel: bulb.channel,
+        halo: lit(halo, at, r * 2 * HALO_REACH, bulb.color),
+        core: lit(core, at, r * 2, mix(bulb.color, '#ffffff', 0.22)),
+      };
+    });
+    // Every halo under every bulb, so a neighbour's glow never dulls a bulb.
+    layer.addChild(...baked.bulbs.map((bulb) => bulb.halo), ...baked.bulbs.map((b) => b.core));
+    baked.node.addChild(layer);
+    baked.lights = layer;
+  }
+
+  /**
+   * Run the fairy lights through their programme: each bulb as bright as its
+   * channel is now, its halo reaching further after dark.
+   */
+  private stepLights(at: number): void {
+    const dark = 1 - this.sky.day;
+    // For a viewer who has asked their system for less motion, the lights stay on, steady.
+    const still =
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    for (const baked of [...this.dressed.standing, ...this.dressed.mounted]) {
+      if (!baked.lights || !baked.bulbs) {
+        continue;
+      }
+      // Mid-turn the pieces are redrawn roughly, and the lights wait.
+      baked.lights.visible = !this.drafting;
+      if (this.drafting || !baked.node.visible) {
+        continue;
+      }
+      for (const bulb of baked.bulbs) {
+        const glow = glowOf(still ? -1 : bulb.channel, at);
+        bulb.core.alpha = glow;
+        bulb.halo.alpha = glow * (0.34 + 0.4 * dark);
+      }
+    }
   }
 
   /** The sheet itself, its shadows and sunlight as the pieces stand now. */
@@ -1760,6 +1975,7 @@ export class CartoonRenderer {
     }
     this.maybeRebake(scale, frame.at);
     this.stepPieces(frame);
+    this.stepLights(frame.at);
     this.drawWeather(frame.at);
     const rigResolution = scale * this.dpr();
 

@@ -8,6 +8,8 @@ import { ARMREST_Z, SEAT_TOP_Z } from './objects/chair';
 import { DESK_SEAT_GAP, DESK_STANCE, KEYBOARD } from './objects/desk';
 import { Tone, skinFor } from './skins';
 import { features, styled } from './styles/context';
+import { Sweater, knitBand, sweaterFor } from './sweater';
+import { activeTheme } from './theme';
 
 /**
  * The Claude character, as a posed rig drawn in canvas 2D.
@@ -1052,6 +1054,16 @@ const polar = (angle: number, radius: number): Vec => ({
  */
 function bodyShapes(): Path2D[] {
   const shapes = [disc({ x: 0, y: 0 }, CORE_R), ...RAYS.map((_, i) => rayShape(i))];
+  shapes.push(torsoShape());
+  // A neck in all but name, no wider than the torso: fills the join between
+  // core and torso, so no pocket of floor can be enclosed there, while the
+  // round underside of the head still shows either side of it.
+  shapes.push(disc({ x: 0, y: TORSO_DROP * 0.55 }, TORSO_RX, TORSO_DROP * 0.55));
+  return shapes;
+}
+
+/** The torso alone, in body-local space. */
+function torsoShape(): Path2D {
   const torso = new Path2D();
   const rx = TORSO_RX;
   const ry = TORSO_RY;
@@ -1071,12 +1083,62 @@ function bodyShapes(): Path2D[] {
   torso.lineTo(rx, cy - ry * 0.4);
   torso.quadraticCurveTo(rx, cy - ry, 0, cy - ry);
   torso.closePath();
-  shapes.push(torso);
-  // A neck in all but name, no wider than the torso: fills the join between
-  // core and torso, so no pocket of floor can be enclosed there, while the
-  // round underside of the head still shows either side of it.
-  shapes.push(disc({ x: 0, y: TORSO_DROP * 0.55 }, TORSO_RX, TORSO_DROP * 0.55));
-  return shapes;
+  return torso;
+}
+
+/** Where a sweater's neck sits: a little clear of the head, all the way round under it. */
+const COLLAR_R = CORE_R + 0.55;
+
+/**
+ * A sweater pulled on over the torso, in body-local space: its yarn from the
+ * collar under the head down to a ribbed hem, a pattern knitted across the
+ * chest. It covers the torso and nothing else, so the figure's outline is
+ * still the body's own. The pattern sits toward the side the figure faces,
+ * or square across its back.
+ */
+function drawSweater(g: Ctx, sweater: Sweater, facing: 1 | -1, back: boolean, tone: Tone): void {
+  const top = TORSO_DROP - TORSO_RY;
+  const base = TORSO_DROP + TORSO_RY;
+  g.save();
+  g.clip(torsoShape(), 'nonzero');
+  // Everything of the torso outside the collar's ring.
+  const below = new Path2D();
+  below.rect(-TORSO_RX - 1, top - 1, TORSO_RX * 2 + 2, base - top + 2);
+  below.arc(0, 0, COLLAR_R, 0, Math.PI * 2);
+  g.fillStyle = sweater.body;
+  g.fill(below, 'evenodd');
+  g.save();
+  g.clip(below, 'evenodd');
+  const hem = 1.15;
+  knitBand(
+    g,
+    sweater,
+    -TORSO_RX - 1,
+    TORSO_RX + 1,
+    COLLAR_R + 1.35,
+    base - hem - 0.55,
+    back ? 0 : facing * 1.3
+  );
+  // The ribbed hem, and the collar round the neck.
+  g.fillStyle = sweater.trim;
+  g.fillRect(-TORSO_RX - 1, base - hem, TORSO_RX * 2 + 2, hem + 1);
+  g.strokeStyle = sweater.trim;
+  g.lineWidth = 1.5;
+  g.beginPath();
+  g.arc(0, 0, COLLAR_R + 0.35, 0, Math.PI);
+  g.stroke();
+  g.restore();
+  // The head's own edge, where it comes down over the collar.
+  g.strokeStyle = tone.edge;
+  g.lineWidth = LINE * 0.45;
+  g.beginPath();
+  g.arc(0, 0, COLLAR_R, 0, Math.PI);
+  g.stroke();
+  g.beginPath();
+  g.moveTo(-TORSO_RX - 1, base - hem);
+  g.lineTo(TORSO_RX + 1, base - hem);
+  g.stroke();
+  g.restore();
 }
 
 /**
@@ -1497,7 +1559,7 @@ const FOLDER = { m: '#e8c47a', edge: '#8e6236' };
  * over the face and body: a tablet or a folder in its mittens, a hand at the
  * mouth. Never seen from behind, where the body hides it all.
  */
-function drawFront(g: Ctx, pose: Pose, facing: 1 | -1, tone: Tone): void {
+function drawFront(g: Ctx, pose: Pose, facing: 1 | -1, tone: Tone, sleeve = tone.m): void {
   if (pose.back) {
     return;
   }
@@ -1569,7 +1631,7 @@ function drawFront(g: Ctx, pose: Pose, facing: 1 | -1, tone: Tone): void {
     g.strokeStyle = tone.edge;
     g.lineWidth = CONTOUR * 2;
     g.stroke(arm);
-    g.fillStyle = tone.m;
+    g.fillStyle = sleeve;
     g.fill(arm);
     frontMitten(g, hand, { x: -facing * 0.55, y: -0.85 }, tone, HAND_R * 0.95);
   }
@@ -1775,6 +1837,8 @@ export class AgentRig {
     // harness takes on its look the moment it does.
     const skin = skinFor(actor.harness);
     const tone = actor.state === 'slump' ? skin.slump : skin.body;
+    // Dressed for the season, where the office is: a sweater over the torso, its sleeves down the arms.
+    const sweater = activeTheme() === 'christmas' ? sweaterFor(actor.avatar ?? actor.id) : null;
     const g = styled(this.canvas.getContext('2d') as Ctx, { figure: true });
     g.setTransform(1, 0, 0, 1, 0, 0);
     g.clearRect(0, 0, this.canvas.width, this.canvas.height);
@@ -1809,6 +1873,10 @@ export class AgentRig {
       return { x: at.x, y: at.y - pose.shoulderLift };
     };
     const arms = armShapes([shoulder(-1), shoulder(1)], pose.hands, pose.point);
+    // An arm's first shape is the arm itself, which a sweater sleeves; the rest are its mitten.
+    const sleeves = new Set(sweater ? arms.map((arm) => arm[0]) : []);
+    const fillOf = (shape: Path2D): string =>
+      sweater && sleeves.has(shape) ? sweater.body : tone.m;
     // An arm that is over the body whole is left out of the silhouette; one
     // that is only over it lower down is in it too, for its shoulder end.
     const behind = arms.filter((_, i) => !pose.over[i] || pose.overBelow !== null);
@@ -1841,17 +1909,20 @@ export class AgentRig {
       g.stroke(shape);
     }
     g.restore();
-    g.fillStyle = tone.m;
     for (const shape of limbs) {
+      g.fillStyle = fillOf(shape);
       g.fill(shape);
     }
 
     g.save();
     toBody();
     flatFill(g, body, tone);
+    if (sweater) {
+      drawSweater(g, sweater, actor.facing, pose.back, tone);
+    }
     if (!pose.back) {
       features(g, () => drawFace(g, pose.look, actor.facing, tone));
-      drawFront(g, pose, actor.facing, tone);
+      drawFront(g, pose, actor.facing, tone, sweater?.body);
     }
     g.restore();
     // The arms nearer you than the body, over it: outlined in their own
@@ -1872,8 +1943,8 @@ export class AgentRig {
       for (const shape of arm) {
         g.stroke(shape);
       }
-      g.fillStyle = tone.m;
       for (const shape of arm) {
+        g.fillStyle = fillOf(shape);
         g.fill(shape);
       }
       g.restore();

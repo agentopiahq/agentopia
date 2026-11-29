@@ -5,6 +5,7 @@ import { MAT } from '../kit/palette';
 import { cabinet } from './cabinet';
 import { catTower } from './catTower';
 import { meetingChair, taskChair } from './chair';
+import { christmasTree, lightString, lightStringShort, wreath } from './christmas';
 import { copier } from './copier';
 import { DESK_STANCE, desk } from './desk';
 import { door } from './door';
@@ -117,6 +118,11 @@ export const OBJECTS = {
   petBowls,
   dogBed,
   catTower,
+  // The Christmas theme's dressing (see `THEME_PIECES` in `room.ts`).
+  christmasTree,
+  lightString,
+  lightStringShort,
+  wreath,
 } satisfies Record<string, OfficeObject>;
 
 export type ObjectName = keyof typeof OBJECTS;

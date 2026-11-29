@@ -14,8 +14,10 @@ import {
   SHEET_W,
   TILE,
   bakeSheet,
+  dressing,
 } from '../room';
 import { WEATHER_KINDS, WeatherKind, skyFor } from '../sky';
+import { THEMES, ThemeId } from '../theme';
 
 /**
  * The office with nobody in it: the Tinycharts sheet — paper, title block,
@@ -33,6 +35,8 @@ interface Args {
   weather?: WeatherKind;
   /** The moon's phase, 0 new to 0.5 full; left out, full. */
   moon?: number;
+  /** The theme the room is dressed in; left out, none. */
+  theme?: ThemeId;
 }
 
 function still(args: Args): HTMLElement {
@@ -46,16 +50,23 @@ function still(args: Args): HTMLElement {
       args.hour === undefined
         ? undefined
         : skyFor(args.hour * 60, args.weather ?? 'clear', 0, args.moon ?? 0.5);
-    const stateOf = (piece: RoomPiece): PieceState | undefined =>
-      sky && piece.name.startsWith('window') ? { sky } : undefined;
-    const canvas = bakeSheet(res, yaw, { stateOf });
+    const theme = args.theme ?? 'none';
+    const dressed = dressing(theme);
+    const stateOf = (piece: RoomPiece): PieceState | undefined => ({
+      ...(sky && piece.name.startsWith('window') ? { sky } : {}),
+      ...(theme === 'none' ? {} : { theme }),
+    });
+    const canvas = bakeSheet(res, yaw, { stateOf, theme });
     canvas.style.width = `${SHEET_W * args.zoom}px`;
     canvas.style.height = `${SHEET_H * args.zoom}px`;
     canvas.style.boxShadow = '6px 8px 0 #6a60551f';
     const ctx = canvas.getContext('2d') as CanvasRenderingContext2D;
     ctx.setTransform(res, 0, 0, res, 0, 0);
     const k = new Iso(ctx, { unit: TILE, origin: ORIGIN, yaw, pivot: PIVOT });
-    const pieces = [...ROOM_PIECES, ...DESK_PIECES].map((piece) => {
+    const standing = [...ROOM_PIECES, ...DESK_PIECES, ...dressed.standing].filter(
+      (piece) => !dressed.replaces.includes(piece)
+    );
+    const pieces = standing.map((piece) => {
       k.place(piece.place.at, piece.place.facing);
       return { piece, box: worldBox(k, OBJECTS[piece.name].footprint) };
     });
@@ -169,5 +180,19 @@ export const OutsideInFog = {
 export const OutsideInRain = {
   args: { zoom: 1, turn: 0, hour: 15, weather: 'rain' },
   argTypes: weatherArgs,
+  render: (args: Args) => still(args),
+};
+
+/**
+ * The office dressed for Christmas (the settings card's theme): fairy lights
+ * round the walls, a wreath in every window, poinsettias for plants, and the
+ * tree by the door. The lights are drawn unlit here; the office flashes them.
+ */
+export const AtChristmas = {
+  args: { zoom: 1, turn: 0, hour: 17.6, weather: 'snow', theme: 'christmas' },
+  argTypes: {
+    ...weatherArgs,
+    theme: { control: 'inline-radio' as const, options: THEMES.map((theme) => theme.id) },
+  },
   render: (args: Args) => still(args),
 };
