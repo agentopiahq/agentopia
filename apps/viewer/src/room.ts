@@ -144,11 +144,14 @@ function onWall(side: WallSide, along: number): Placement {
   return { at, facing };
 }
 
+/** Where along the back wall the usage board hangs. */
+const USAGE_AT = 14.55;
+
 const WALL_PIECES: RoomPiece[] = [
   // Inside the meeting room: the screen on its back wall.
   { name: 'screen', place: { at: [4.1, WALL_Y, 0], facing: '+y' }, wall: '-y' },
   // Over the print corner, the usage board; the clock over the water cooler.
-  { name: 'usageBoard', place: { at: [14.55, WALL_Y, 0], facing: '+y' }, wall: '-y' },
+  { name: 'usageBoard', place: { at: [USAGE_AT, WALL_Y, 0], facing: '+y' }, wall: '-y' },
   { name: 'clock', place: { at: [16.5, WALL_Y, 0], facing: '+y' }, wall: '-y' },
   // The window wall, glass end to end — past the meeting room and down the
   // desks — its blinds part down all along.
@@ -386,7 +389,11 @@ const CHRISTMAS: Dressing = {
     })),
     // Fairy lights all the way round, under the cornice: the two window
     // walls' swags hang mullion to mullion, with a short one over the corner.
-    ...lightRun('-y', WALL_X + 0.05, WALL_X1 - 0.05, 'lightString'),
+    // On the back wall they stop either side of the usage board, which fills
+    // the wall to the cornice and is there to be read.
+    ...lightRun('-y', USAGE_AT - 13.55, USAGE_AT - 1.55, 'lightString'),
+    ...lightRun('-y', USAGE_AT + 1.5, USAGE_AT + 4.5, 'lightString'),
+    ...lightRun('-y', USAGE_AT + 4.5, USAGE_AT + 6.7, 'lightStringShort'),
     ...lightRun('+y', WALL_X + 0.05, WALL_X1 - 0.05, 'lightString'),
     ...(['-x', '+x'] as const).flatMap((side) => [
       ...lightRun(side, WALL_Y, 3.5, 'lightStringShort'),

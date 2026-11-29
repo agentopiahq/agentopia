@@ -1,11 +1,13 @@
 import { INK, Iso, V2, V3, lift, plane, roundRect } from '../kit/iso';
 import { ACCENT, MAT, mix } from '../kit/palette';
-import { OfficeObject, PieceState, box3, frac } from './types';
+import { drawWreath } from './christmas';
+import { OfficeObject, PieceState, box3, frac, themed } from './types';
 
 /**
  * The door everyone arrives and leaves by: a painted frame standing at the
  * front edge of the floor, its panelled oak leaf swung open into the room —
- * brass knob, brass kick plate — and a coir mat inside.
+ * brass knob, brass kick plate — and a coir mat inside. At Christmas it
+ * wears a wreath.
  * Local frame: the origin is the middle of the threshold, the front (+y)
  * faces out of the office, toward the viewer.
  */
@@ -144,6 +146,10 @@ export const door: OfficeObject = {
         k.line(kick, INK.hair, true);
         k.dot(along(LEAF_W - 0.12, 1.02, 0.005), 2.6, MAT.brass.d, INK.hair);
         k.ball(along(LEAF_W - 0.12, 1.02, 0.05), 0.045, MAT.brass, INK.detail);
+        // At Christmas, a wreath on the door, where a caller's eye is.
+        if (themed(state, 'christmas') && k.facing(face)) {
+          drawWreath(k, (u, v, out = 0) => along(LEAF_W / 2 + u, 1.5 + v, out));
+        }
       });
       // The frame: two posts and the head.
       add(box3([-HALF - POST, -POST, 0], [-HALF, POST, H]), () =>

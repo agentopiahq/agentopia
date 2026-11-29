@@ -34,7 +34,7 @@ const unlit = (color: string): Mat => matOf(mix(color, '#4a4038', 0.42), 0.14, 0
 // ---- string lights ---------------------------------------------------------
 
 /** The wire: how high its ends are hooked, how far it sags, and how far off the wall it hangs. */
-const WIRE = { top: 2.63, sag: 0.24, y: 0.08 } as const;
+const WIRE = { top: 2.66, sag: 0.2, y: 0.08 } as const;
 /** How far apart the bulbs hang along a string, in tiles, and how big one is. */
 const BULB_GAP = 0.25;
 export const BULB_R = 0.058;
@@ -218,7 +218,7 @@ const TIERS: readonly Tier[] = [
   { z0: 1.26, z1: 1.84, r0: 0.33, r1: 0.09 },
   { z0: 1.68, z1: 2.1, r0: 0.21, r1: 0.0 },
 ];
-const STAR = { z: 2.2, r: 0.15 } as const;
+const STAR = { z: 2.23, r: 0.18 } as const;
 /** How tall the tree stands, star and all, and how wide its lowest boughs reach. */
 export const TREE = { height: STAR.z + STAR.r, radius: TIERS[0].r0 } as const;
 const POT = { r: 0.2, h: 0.26 } as const;
@@ -288,10 +288,10 @@ interface Present {
  * arms' reach, and none too tall to see over.
  */
 export const PRESENTS: readonly Present[] = [
-  { x: -0.5, y: 0.12, w: 0.34, d: 0.34, h: 0.3, paper: FESTIVE.red, ribbon: FESTIVE.gold },
-  { x: 0.47, y: 0.2, w: 0.3, d: 0.26, h: 0.22, paper: FESTIVE.pine, ribbon: FESTIVE.red },
-  { x: -0.14, y: 0.43, w: 0.22, d: 0.22, h: 0.18, paper: FESTIVE.gold, ribbon: FESTIVE.red },
-  { x: 0.16, y: 0.42, w: 0.24, d: 0.2, h: 0.26, paper: FESTIVE.blue, ribbon: FESTIVE.snow },
+  { x: -0.6, y: 0.3, w: 0.32, d: 0.32, h: 0.3, paper: FESTIVE.red, ribbon: FESTIVE.gold },
+  { x: 0.56, y: 0.22, w: 0.3, d: 0.26, h: 0.22, paper: FESTIVE.pine, ribbon: FESTIVE.red },
+  { x: -0.18, y: 0.43, w: 0.22, d: 0.22, h: 0.18, paper: FESTIVE.gold, ribbon: FESTIVE.red },
+  { x: 0.16, y: 0.43, w: 0.24, d: 0.2, h: 0.26, paper: FESTIVE.blue, ribbon: FESTIVE.snow },
 ];
 
 function drawPresent(k: Iso, p: Present): void {
