@@ -1653,6 +1653,10 @@ export class CartoonRenderer {
    */
   private stepLights(at: number): void {
     const dark = 1 - this.sky.day;
+    // For a viewer who has asked their system for less motion, the lights stay on, steady.
+    const still =
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     for (const baked of [...this.dressed.standing, ...this.dressed.mounted]) {
       if (!baked.lights || !baked.bulbs) {
         continue;
@@ -1663,7 +1667,7 @@ export class CartoonRenderer {
         continue;
       }
       for (const bulb of baked.bulbs) {
-        const glow = glowOf(bulb.channel, at);
+        const glow = glowOf(still ? -1 : bulb.channel, at);
         bulb.core.alpha = glow;
         bulb.halo.alpha = glow * (0.34 + 0.4 * dark);
       }

@@ -124,6 +124,8 @@ const STATES: Array<[ObjectName, PieceState, string]> = [
   ['projectionScreen', { up: 1, slides: true }, 'showing slides'],
   ['projectionScreen', { up: 0 }, 'rolled away'],
   ['clock', { minutes: 15 * 60 + 42 }, 'at 3:42'],
+  ['door', { open: 1, theme: 'christmas' }, 'at Christmas, with its wreath'],
+  ['plant', { theme: 'christmas' }, 'at Christmas, a poinsettia'],
   ['deskChair', { tucked: 1 }, 'pulled in under its lead'],
   ['deskChair', { tucked: 1, spin: Math.PI / 2 }, 'pulled in, swivelled to the room'],
 ];
@@ -153,6 +155,7 @@ export const Cabinet = story('cabinet');
 export const CabinetFromBehind = story('cabinet', '-x');
 export const CafeTable = story('cafeTable');
 export const CatTower = story('catTower');
+export const ChristmasTree = story('christmasTree');
 export const Clock = story('clock');
 export const CoffeeTable = story('coffeeTable');
 export const Copier = story('copier');
@@ -178,9 +181,11 @@ export const SideTable = story('sideTable');
 export const SnackCabinet = story('snackCabinet');
 export const Sofa = story('sofa');
 export const StandingTable = story('standingTable');
+export const StringLights = story('lightString');
 export const TaskChair = story('deskChair');
 export const UsageBoard = story('usageBoard');
 export const WaterCooler = story('waterCooler');
 export const Whiteboard = story('whiteboard');
 export const Window = story('window');
 export const WindowWithBlind = story('windowBlind');
+export const Wreath = story('wreath');

@@ -1263,6 +1263,8 @@ export interface BakeOptions {
    * that pins the title to its own corner (`TITLE_LETTERING`) leaves it off.
    */
   lettering?: boolean;
+  /** The theme to dress the room in: the one in force, unless another is named. */
+  theme?: ThemeId;
 }
 
 /** What the margin labels say, by title: a part's annotation, for its popover. */
@@ -1304,7 +1306,7 @@ export function bakeSheet(
   const sctx = styled(shade.getContext('2d') as CanvasRenderingContext2D);
   sctx.scale(resolution, resolution);
   const sk = sheetPen(sctx, yaw, 1);
-  const dressed = dressing();
+  const dressed = dressing(options.theme);
   for (const piece of [
     ...ROOM_PIECES,
     ...DESK_PIECES,
