@@ -1,5 +1,5 @@
-/** The sites that may frame `/embed` (localhost for their dev servers). */
-const EMBED_ANCESTORS = [
+/** The sites that may frame the home page's office (localhost for their dev servers). */
+const FRAME_ANCESTORS = [
   "'self'",
   'https://starfish.sh',
   'https://www.starfish.sh',
@@ -29,8 +29,8 @@ module.exports = {
       headers: [{ key: 'Vary', value: 'Accept' }],
     })),
     {
-      // Every page but `/embed` refuses to be framed.
-      source: '/((?!embed$).*)',
+      // Every page but the home page refuses to be framed.
+      source: '/:path+',
       headers: [
         {
           key: 'Content-Security-Policy',
@@ -43,12 +43,12 @@ module.exports = {
       ],
     },
     {
-      // The office alone, for the sites allowed to show it in an iframe.
-      source: '/embed',
+      // The home page is the office alone, so the sites allowed may show it in an iframe.
+      source: '/',
       headers: [
         {
           key: 'Content-Security-Policy',
-          value: `frame-ancestors ${EMBED_ANCESTORS.join(' ')};`,
+          value: `frame-ancestors ${FRAME_ANCESTORS.join(' ')};`,
         },
       ],
     },
