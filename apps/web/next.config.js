@@ -1,3 +1,11 @@
+/** The sites that may frame `/embed` (localhost for their dev servers). */
+const EMBED_ANCESTORS = [
+  "'self'",
+  'https://starfish.sh',
+  'https://www.starfish.sh',
+  'http://localhost:*',
+];
+
 /** @type {import('next').NextConfig} */
 module.exports = {
   transpilePackages: ['@agentopia/lib', '@agentopia/viewer', '@agentopia/core'],
@@ -21,7 +29,8 @@ module.exports = {
       headers: [{ key: 'Vary', value: 'Accept' }],
     })),
     {
-      source: '/(.*)',
+      // Every page but `/embed` refuses to be framed.
+      source: '/((?!embed$).*)',
       headers: [
         {
           key: 'Content-Security-Policy',
@@ -30,6 +39,16 @@ module.exports = {
         {
           key: 'X-Frame-Options',
           value: 'DENY',
+        },
+      ],
+    },
+    {
+      // The office alone, for the sites allowed to show it in an iframe.
+      source: '/embed',
+      headers: [
+        {
+          key: 'Content-Security-Policy',
+          value: `frame-ancestors ${EMBED_ANCESTORS.join(' ')};`,
         },
       ],
     },
