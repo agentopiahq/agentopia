@@ -50,6 +50,28 @@ export interface OfficeObject {
   draw(k: Iso, state?: PieceState): void;
   /** The flat blue shadow it casts on the floor. */
   shadow(k: Iso, state?: PieceState): void;
+  /**
+   * Its fairy lights, for an object that has them: the bulbs the viewer can
+   * see from where the pen stands. The drawing shows each one unlit; the
+   * office lights and dims them over it, frame by frame (`lights.ts`).
+   */
+  lights?(k: Iso, state?: PieceState): Bulb[];
+}
+
+/** One bulb of an object's fairy lights. */
+export interface Bulb {
+  /** Where it hangs, local. */
+  at: V3;
+  /** Its colour, lit. */
+  color: string;
+  /** Its radius, in tiles. */
+  r: number;
+  /**
+   * Which of the string's channels it is wired to: the bulbs on a channel
+   * flash together. A negative channel is not on the string at all, and
+   * glows steadily (the star on a tree).
+   */
+  channel: number;
 }
 
 /** One separately sorted piece of an object. */
@@ -72,6 +94,11 @@ export type PieceState = Readonly<Record<string, unknown>>;
 export function frac(state: PieceState | undefined, key: string, fallback: number): number {
   const v = state?.[key];
   return typeof v === 'number' && Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : fallback;
+}
+
+/** Whether a piece is dressed for a theme: the office says so in every piece's state. */
+export function themed(state: PieceState | undefined, theme: string): boolean {
+  return state?.theme === theme;
 }
 
 /** A flag from a piece's state, or its default. */

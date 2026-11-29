@@ -8,7 +8,7 @@ import { ICON, LIT, controlButton, stroke } from './zoom';
 /**
  * The settings key, at the top of the keys stacked above the camera's mice in
  * the bottom-right corner. Pressed, it opens a card of settings to its left,
- * lettered and inked like the sheet. It holds three:
+ * lettered and inked like the sheet. It holds four:
  *
  * - The daylight bar, the sky's day from midnight to midnight with a marker at
  *   the time outside. Drag the marker and the sun, the moon and the light run
@@ -24,6 +24,9 @@ import { ICON, LIT, controlButton, stroke } from './zoom';
  * - The style, every way the office can be drawn (`styles/`), the one in force
  *   lit. Pick one and the office is redrawn in it at once; the choice is kept
  *   for this viewer.
+ * - The theme, a season's dressing for the office (`theme.ts`), none by
+ *   default. Pick one and the decorations go up and the cast dresses for it;
+ *   the choice is kept for this viewer.
  */
 
 /** What the settings need of the office. */
@@ -56,6 +59,12 @@ export interface Settable {
   styleNow(): string;
   /** Draw the office in another style. */
   pickStyle(id: string): void;
+  /** The themes on offer, the plain office first. */
+  themes(): { id: string; label: string; tip: string }[];
+  /** The theme the office is dressed in. */
+  themeNow(): string;
+  /** Dress the office in another theme. */
+  pickTheme(id: string): void;
 }
 
 /**
@@ -153,6 +162,7 @@ const SETTINGS_STYLE = `
 .agentopia-weather-kind[aria-pressed="true"]{background:${LIT};border-color:${LIT};color:${SHEET.paper};}
 .agentopia-settings-gap{height:2px;}
 .agentopia-styles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;width:${BAR_W};}
+.agentopia-themes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px;width:${BAR_W};}
 .agentopia-style-kind,.agentopia-pace-kind{min-width:0;padding:4px 2px 3px;box-sizing:border-box;overflow:hidden;text-overflow:ellipsis;
   border:1.5px solid ${SHEET.ink};border-radius:7px;background:${SHEET.paper};color:${SHEET.ink};cursor:pointer;
   font:400 12px/1.1 ${FONT.hand};white-space:nowrap;}
@@ -304,10 +314,39 @@ export function mountSettings(office: Settable): () => void {
     styleGrid.append(tile);
   }
 
+  // The theme: the plain office, or a season's dressing of it.
+  const themeLabel = document.createElement('div');
+  themeLabel.className = 'agentopia-settings-label';
+  const themeName = document.createElement('span');
+  themeName.textContent = 'theme';
+  const themeState = document.createElement('span');
+  themeState.className = 'agentopia-settings-time';
+  themeLabel.append(themeName, themeState);
+  const themeGrid = document.createElement('div');
+  themeGrid.className = 'agentopia-themes';
+  themeGrid.setAttribute('role', 'group');
+  themeGrid.setAttribute('aria-label', 'Theme');
+  const themeTiles = new Map<string, HTMLButtonElement>();
+  for (const { id, label: themeLabelText, tip } of office.themes()) {
+    const tile = document.createElement('button');
+    tile.type = 'button';
+    tile.className = 'agentopia-style-kind';
+    tile.textContent = themeLabelText.toLowerCase();
+    tile.title = tip;
+    tile.addEventListener('click', () => {
+      office.pickTheme(id);
+      show();
+    });
+    themeTiles.set(id, tile);
+    themeGrid.append(tile);
+  }
+
   const gap = document.createElement('div');
   gap.className = 'agentopia-settings-gap';
   const gap2 = document.createElement('div');
   gap2.className = 'agentopia-settings-gap';
+  const gap3 = document.createElement('div');
+  gap3.className = 'agentopia-settings-gap';
   card.append(
     title,
     label,
@@ -319,7 +358,10 @@ export function mountSettings(office: Settable): () => void {
     weatherRow,
     gap2,
     styleLabel,
-    styleGrid
+    styleGrid,
+    gap3,
+    themeLabel,
+    themeGrid
   );
 
   /** Draw the bar at the sky's time now. */
@@ -357,6 +399,16 @@ export function mountSettings(office: Settable): () => void {
         ?.label.toLowerCase() ?? style;
     for (const [id, tile] of styleTiles) {
       tile.setAttribute('aria-pressed', String(id === style));
+    }
+
+    const theme = office.themeNow();
+    themeState.textContent =
+      office
+        .themes()
+        .find((t) => t.id === theme)
+        ?.label.toLowerCase() ?? theme;
+    for (const [id, tile] of themeTiles) {
+      tile.setAttribute('aria-pressed', String(id === theme));
     }
   };
 
