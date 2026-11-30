@@ -6,7 +6,9 @@
  *
  * A theme is the viewer's own choice, like its drawing style, and nothing
  * about it reaches core: the decorations stand only where core already walks
- * nobody (see `THEME_PIECES` in `room.ts`).
+ * nobody (see `THEME_PIECES` in `room.ts`). Until a viewer picks one, the
+ * season picks it (`seasonalTheme`): Christmas all December, the plain office
+ * the rest of the year.
  */
 export type ThemeId = 'none' | 'christmas';
 
@@ -33,6 +35,16 @@ export function activeTheme(): ThemeId {
 /** The theme with this id, or the plain office for one nobody knows. */
 export function themeById(id: string | null | undefined): ThemeId {
   return THEMES.find((theme) => theme.id === id)?.id ?? 'none';
+}
+
+/** A stored choice of theme, or null when none was made (or it names no theme). */
+export function pickedTheme(stored: string | null | undefined): ThemeId | null {
+  return THEMES.find((theme) => theme.id === stored)?.id ?? null;
+}
+
+/** The theme the season brings at `at` (ms since the epoch), in the viewer's local time. */
+export function seasonalTheme(at: number): ThemeId {
+  return new Date(at).getMonth() === 11 ? 'christmas' : 'none';
 }
 
 /** Dress the office in `theme` from now on; returns whether that changed anything. */

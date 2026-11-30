@@ -43,6 +43,7 @@ async function boot(): Promise<void> {
   const renderer = new CartoonRenderer(undefined, {
     page: true,
     link: { label: 'agentopia.town', href: SITE_URL },
+    calendar: systemClock,
   });
   await renderer.mount(stage);
   mountCredits(stage, { clock: systemClock });

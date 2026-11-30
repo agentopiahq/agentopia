@@ -120,7 +120,15 @@ import {
   useStyle,
 } from './styles';
 import { lum, parseColor } from './styles/color';
-import { THEMES, activeTheme, themeById, useTheme } from './theme';
+import {
+  THEMES,
+  ThemeId,
+  activeTheme,
+  pickedTheme,
+  seasonalTheme,
+  themeById,
+  useTheme,
+} from './theme';
 import { UsageBoardState, glanceOf } from './usage';
 import { UsagePanel } from './usagePanel';
 import { Wind } from './wind';
@@ -807,6 +815,11 @@ export interface RendererOptions {
    * started" card, the app's way to the website.
    */
   link?: TitleLink;
+  /**
+   * The calendar the theme follows until the viewer picks one: Christmas in
+   * December. Left out (the stories), the office stays plain unless a theme is picked.
+   */
+  calendar?: Clock;
 }
 
 /** In page mode, how far the office stands in from the view's edges, in sheet pixels. */
@@ -881,6 +894,7 @@ export class CartoonRenderer {
     this.page = options.page ?? false;
     this.badge = options.badge;
     this.link = options.link;
+    this.calendar = options.calendar;
   }
 
   private app = new Application();
@@ -891,6 +905,10 @@ export class CartoonRenderer {
   private readonly badge: string | undefined;
   /** In page mode, the link under the slogan (`RendererOptions.link`). */
   private readonly link: TitleLink | undefined;
+  /** The calendar the theme follows until one is picked (`RendererOptions.calendar`). */
+  private readonly calendar: Clock | undefined;
+  /** The theme this viewer picked, or null while the season picks it. */
+  private themePick: ThemeId | null = null;
   /** In page mode: what stays put while the camera moves, pinned to the view's corners. */
   private hud = new Container();
   /** In page mode: the title block, as page text pinned to the view's top-left corner. */
@@ -1065,8 +1083,9 @@ export class CartoonRenderer {
   async mount(host: HTMLElement): Promise<void> {
     // The drawing style this viewer last picked, before anything is drawn.
     useStyle(styleById(localStore()?.getItem(STYLE_KEY)));
-    // And the theme it left the office dressed in.
-    useTheme(themeById(localStore()?.getItem(THEME_KEY)));
+    // And the theme it picked, or else the season's.
+    this.themePick = pickedTheme(localStore()?.getItem(THEME_KEY));
+    useTheme(this.themePick ?? this.seasonsTheme());
     // And whether its sky keeps its own local time.
     this.skyClock.keepLocalTime(localStore()?.getItem(DAYLIGHT_KEY) === 'local');
     await this.app.init({
@@ -1363,11 +1382,38 @@ export class CartoonRenderer {
   /** Dress the office in another theme from now on, and remember it for this viewer. */
   pickTheme(id: string): void {
     const theme = themeById(id);
+    this.themePick = theme;
     try {
       localStore()?.setItem(THEME_KEY, theme);
     } catch {
       // A viewer with no storage keeps the theme for this visit only.
     }
+    this.wearTheme(theme);
+  }
+
+  /** Whether this viewer picked the theme, rather than the season. */
+  themePicked(): boolean {
+    return this.themePick !== null;
+  }
+
+  /** Forget the theme picked and let the season dress the office again. */
+  followSeason(): void {
+    this.themePick = null;
+    try {
+      localStore()?.removeItem(THEME_KEY);
+    } catch {
+      // Nothing was kept to forget.
+    }
+    this.wearTheme(this.seasonsTheme());
+  }
+
+  /** The theme the season brings now: none without a calendar. */
+  private seasonsTheme(): ThemeId {
+    return this.calendar ? seasonalTheme(this.calendar.now()) : 'none';
+  }
+
+  /** Dress the office in `theme`, redrawing it if that changed anything. */
+  private wearTheme(theme: ThemeId): void {
     if (!useTheme(theme) || !this.host) {
       return;
     }
@@ -2341,6 +2387,10 @@ export class CartoonRenderer {
     const minute = Math.floor(local);
     if (minute !== this.clockMinute) {
       this.clockMinute = minute;
+      // A season turning while the office is open dresses it for the new one.
+      if (this.themePick === null) {
+        this.wearTheme(this.seasonsTheme());
+      }
       for (const baked of this.mounted) {
         if (baked.piece.name === 'clock') {
           moved.add(baked.key);

@@ -4,7 +4,7 @@ import type { RigView, Vec } from './character';
 import { SWAY_S, armSwing } from './idlePose';
 import { SEAT_Z } from './objects/chair';
 import { features } from './styles/context';
-import { HUMAN_SWEATER, knitBand, sweaterLine, sweaterShade } from './sweater';
+import { HUMAN_SWEATER, SANTA_HAT, knitBand, sweaterLine, sweaterShade } from './sweater';
 import { activeTheme } from './theme';
 
 /**
@@ -953,10 +953,7 @@ function drawHead(g: Ctx, pose: HumanPose, back: boolean, t: number, blink: bool
 }
 
 /** A Santa hat's felt and its fur. */
-const HAT = {
-  felt: { fill: '#d8453d', shade: '#a32f2c', line: '#5e1c1a' },
-  fur: { fill: '#fffaf0', shade: '#e6dfd0', line: '#8a7a6a' },
-} as const satisfies Record<string, Paint>;
+const HAT: Record<'felt' | 'fur', Paint> = SANTA_HAT;
 
 /**
  * A Santa hat, in head-local space facing +x: pulled down over the crown of

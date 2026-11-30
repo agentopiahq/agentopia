@@ -43,7 +43,11 @@ export function mountHero(host: HTMLElement, options: HeroOptions = {}): () => v
   // The script runs on its own timeline; the wall clock still shows the visitor's time.
   // The office is the whole page: paper edge to edge, its title pinned top
   // left, with the page's link under the slogan.
-  const renderer = new CartoonRenderer(systemClock, { page: true, link: options.link });
+  const renderer = new CartoonRenderer(systemClock, {
+    page: true,
+    link: options.link,
+    calendar: systemClock,
+  });
   const clock = manualClock(HERO_EPOCH - 1500);
   const rng = seededRng(seed);
   const script = new HeroScript(rng);
