@@ -24,9 +24,10 @@ import { ICON, LIT, controlButton, stroke } from './zoom';
  * - The style, every way the office can be drawn (`styles/`), the one in force
  *   lit. Pick one and the office is redrawn in it at once; the choice is kept
  *   for this viewer.
- * - The theme, a season's dressing for the office (`theme.ts`), none by
- *   default. Pick one and the decorations go up and the cast dresses for it;
- *   the choice is kept for this viewer.
+ * - The theme, a season's dressing for the office (`theme.ts`), the season's
+ *   own by default (Christmas in December). Pick one and the decorations go up
+ *   and the cast dresses for it; the choice is kept for this viewer, till the
+ *   reset key beside it hands the theme back to the season.
  */
 
 /** What the settings need of the office. */
@@ -65,6 +66,10 @@ export interface Settable {
   themeNow(): string;
   /** Dress the office in another theme. */
   pickTheme(id: string): void;
+  /** Whether the theme was picked by hand, rather than brought by the season. */
+  themePicked(): boolean;
+  /** Let the season pick the theme again. */
+  followSeason(): void;
 }
 
 /**
@@ -340,6 +345,13 @@ export function mountSettings(office: Settable): () => void {
     themeTiles.set(id, tile);
     themeGrid.append(tile);
   }
+  const themeBack = controlButton(ICON.reset, 'Let the season pick the theme again', () => {
+    office.followSeason();
+    show();
+  });
+  const themeRow = document.createElement('div');
+  themeRow.className = 'agentopia-settings-row';
+  themeRow.append(themeGrid, themeBack);
 
   const gap = document.createElement('div');
   gap.className = 'agentopia-settings-gap';
@@ -361,7 +373,7 @@ export function mountSettings(office: Settable): () => void {
     styleGrid,
     gap3,
     themeLabel,
-    themeGrid
+    themeRow
   );
 
   /** Draw the bar at the sky's time now. */
@@ -402,11 +414,14 @@ export function mountSettings(office: Settable): () => void {
     }
 
     const theme = office.themeNow();
-    themeState.textContent =
+    const themePicked = office.themePicked();
+    themeState.textContent = `${
       office
         .themes()
         .find((t) => t.id === theme)
-        ?.label.toLowerCase() ?? theme;
+        ?.label.toLowerCase() ?? theme
+    }${themePicked ? ' · picked' : ''}`;
+    themeBack.disabled = !themePicked;
     for (const [id, tile] of themeTiles) {
       tile.setAttribute('aria-pressed', String(id === theme));
     }
