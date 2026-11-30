@@ -38,6 +38,15 @@ export const SWEATERS: readonly Sweater[] = [
 /** The human's: the classic red one. */
 export const HUMAN_SWEATER: Sweater = { body: RED, trim: CREAM, motif: GREEN, knit: 'zigzag' };
 
+/** The office dog's: green, to stand out from its sandy coat. */
+export const DOG_SWEATER: Sweater = { body: GREEN, trim: CREAM, motif: RED, knit: 'zigzag' };
+
+/** A Santa hat's felt and its fur, for the human and the office cat alike. */
+export const SANTA_HAT = {
+  felt: { fill: '#d8453d', shade: '#a32f2c', line: '#5e1c1a' },
+  fur: { fill: '#fffaf0', shade: '#e6dfd0', line: '#8a7a6a' },
+} as const;
+
 /** The sweater a figure wears: always the same one for the same figure. */
 export function sweaterFor(id: string): Sweater {
   let hash = 2166136261;

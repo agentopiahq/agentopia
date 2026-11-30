@@ -2,6 +2,8 @@ import { PetKind, PetView } from '@agentopia/core';
 
 import { SHEET } from './kit/palette';
 import { features } from './styles/context';
+import { DOG_SWEATER, SANTA_HAT, knitBand, sweaterLine } from './sweater';
+import { activeTheme } from './theme';
 
 const INK = SHEET.ink;
 
@@ -16,6 +18,9 @@ const INK = SHEET.ink;
  * doing and its own clocks, drawn fresh each frame into the pet's own small
  * canvas, which the renderer composites as a sprite and sorts among the
  * furniture like any figure (`petRig.ts`).
+ *
+ * Dressed for Christmas (`theme.ts`), the dog wears a sweater and the cat a
+ * Santa hat.
  *
  * Lengths are in sheet pixels at the 32px tile, before the per-pet `scale`;
  * y is negative upward from the floor.
@@ -774,11 +779,71 @@ function drawToy(g: Ctx, kind: PetKind, at: Vec, t: number): void {
   }
 }
 
+/**
+ * The dog's sweater, pulled on over its middle: from behind the shoulders
+ * to short of the rump, knitted across, with a rib at the neck and the hem.
+ * In the body's own frame, so it follows the body as it sits or lies.
+ */
+function dogSweater(g: Ctx, body: PetPose['body']): void {
+  const { rx, ry } = body;
+  const sweater = DOG_SWEATER;
+  const back = -rx * 0.55;
+  const neck = rx * 0.8;
+  g.save();
+  g.translate(body.x, body.y);
+  g.rotate(body.tilt);
+  g.clip(ellipsePath(0, 0, rx, ry));
+  g.fillStyle = sweater.body;
+  g.fillRect(back, -ry - 1, neck - back, ry * 2 + 2);
+  knitBand(g, sweater, back, neck, -ry * 0.5, ry * 0.25, (back + neck) / 2);
+  // The ribbed hem and collar, in the trim.
+  g.fillStyle = sweater.trim;
+  for (const x of [back, neck - 1.3]) {
+    g.fillRect(x, -ry - 1, 1.3, ry * 2 + 2);
+  }
+  g.strokeStyle = sweaterLine(sweater);
+  g.lineWidth = 0.5;
+  g.beginPath();
+  g.moveTo(back, -ry - 1);
+  g.lineTo(back, ry + 1);
+  g.stroke();
+  g.restore();
+}
+
+/**
+ * The cat's Santa hat, in the head's frame: perched on the crown between
+ * the ears, its point flopped over the back, a pom on its tip and fur round
+ * the brim.
+ */
+function catHat(g: Ctx, r: number): void {
+  const paint = (path: Path2D, p: { fill: string; line: string }): void => {
+    g.lineJoin = 'round';
+    g.strokeStyle = p.line;
+    g.lineWidth = LINE * 0.7;
+    g.fillStyle = p.fill;
+    g.fill(path);
+    g.stroke(path);
+  };
+  const cap = new Path2D();
+  cap.moveTo(r * 0.42, -r * 0.84);
+  cap.quadraticCurveTo(r * 0.3, -r * 1.62, -r * 0.3, -r * 1.66);
+  cap.quadraticCurveTo(-r * 0.86, -r * 1.66, -r * 1.02, -r * 1.12);
+  cap.quadraticCurveTo(-r * 0.66, -r * 1.24, -r * 0.42, -r * 0.88);
+  cap.closePath();
+  paint(cap, SANTA_HAT.felt);
+  paint(ellipsePath(-r * 1.02, -r * 1.06, r * 0.27, r * 0.27), SANTA_HAT.fur);
+  paint(
+    capsule({ x: -r * 0.48, y: -r * 0.86 }, { x: r * 0.48, y: -r * 0.82 }, r * 0.34),
+    SANTA_HAT.fur
+  );
+}
+
 /** Draw a pose, facing +x, with the feet at the origin. */
 export function drawPet(g: Ctx, kind: PetKind, pose: PetPose, id: string, clock: number): void {
   const b = BUILD[kind];
   const c = b.coat;
   const legShape = (leg: Leg): Path2D => capsule(leg.hip, leg.foot, b.legW);
+  const festive = activeTheme() === 'christmas';
 
   // The far legs, in the coat's shade, behind everything.
   silhouette(g, pose.legs.filter((l) => l.far).map(legShape), c.d, c.edge);
@@ -818,6 +883,9 @@ export function drawPet(g: Ctx, kind: PetKind, pose: PetPose, id: string, clock:
       g.fill(ellipsePath(leg.foot.x, leg.foot.y - 0.3, b.legW * 0.5, b.legW * 0.42));
     }
   }
+  if (kind === 'dog' && festive) {
+    dogSweater(g, pose.body);
+  }
   if (kind === 'cat') {
     // Tabby stripes over the back.
     g.save();
@@ -843,6 +911,8 @@ export function drawPet(g: Ctx, kind: PetKind, pose: PetPose, id: string, clock:
   drawHead(g, kind, pose, id, clock);
   if (kind === 'dog') {
     dogEar(g, b.head.r, true, pose.flap, c);
+  } else if (festive) {
+    catHat(g, b.head.r);
   }
   g.restore();
 
