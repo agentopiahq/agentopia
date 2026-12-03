@@ -348,19 +348,21 @@ export class BoardEditor {
         const strip = document.createElement('div');
         css(strip, 'height:8px;background:rgba(0,0,0,0.07);flex:none;');
         const text = document.createElement('div');
-        text.textContent = noteText(card);
+        // Cut to what three lines hold, so no clipped fourth line peeks out under them.
+        const words = noteText(card);
+        text.textContent = words.length > 40 ? `${words.slice(0, 38).trimEnd()}…` : words;
         css(
           text,
-          `flex:1;padding:2px 6px 0;font:700 14px/1.05 ${FONT.hand};` +
+          `flex:none;max-height:3.6em;margin:2px 6px 0;font:700 13px/1.2 ${FONT.hand};` +
             `color:${card.name ? MAT.graphite.d : SHEET.lead};overflow:hidden;word-break:break-word;` +
-            'display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;' +
             (stage === 'ended' ? 'text-decoration:line-through;text-decoration-color:#2f8a4a;' : '')
         );
         const when = document.createElement('div');
         when.textContent = ago(now - card.at);
         css(
           when,
-          `flex:none;padding:0 6px 3px;text-align:right;font:700 11px/1 ${FONT.hand};color:${SHEET.lead};`
+          `flex:none;margin-top:auto;padding:0 6px 3px;text-align:right;` +
+            `font:700 11px/1 ${FONT.hand};color:${SHEET.lead};`
         );
         note.append(strip, text, when);
         return note;
