@@ -11,6 +11,7 @@ import {
   DOG_BED_PERCH,
   PET_ACTIVITIES,
   PET_HOMES,
+  PET_REACTIONS,
   PetKind,
   TOWER_PERCHES,
   besideAvatar,
@@ -387,5 +388,89 @@ describe('the pets in the office', () => {
     for (const ms of spans) {
       expect(ms).toBeLessThanOrEqual(PET_JUMP_MS + 40);
     }
+  });
+});
+
+describe('petting the pets', () => {
+  const settled = (kind: PetKind) => {
+    const { clock, director } = office(7);
+    // Long enough to be somewhere on its rounds, not in the air.
+    run(director, clock, 20_000);
+    let pet = director.frame().pets.find((p) => p.kind === kind) as PetView;
+    while (pet.act === 'jump' || pet.act === 'climb') {
+      clock.advance(50);
+      pet = director.frame().pets.find((p) => p.kind === kind) as PetView;
+    }
+    return { clock, director, pet };
+  };
+
+  it.each(['cat', 'dog'] as const)('has the %s react, mostly gladly', (kind) => {
+    const { clock, director, pet } = settled(kind);
+    const moods: string[] = [];
+    for (let i = 0; i < 200; i++) {
+      const reaction = director.pat(pet.id);
+      if (reaction) {
+        moods.push(reaction.mood);
+        expect(reaction.kinds).toContain(kind);
+        clock.advance(reaction.ms + 10);
+        director.frame();
+        director.frame();
+      } else {
+        clock.advance(100);
+        director.frame();
+      }
+    }
+    const happy = moods.filter((m) => m === 'happy').length;
+    expect(moods.length).toBeGreaterThan(50);
+    expect(happy / moods.length).toBeGreaterThan(0.6);
+    expect(moods).toContain('grumpy');
+    expect(moods).toContain('meh');
+  });
+
+  it('stops the pet where it is for the length of its reaction', () => {
+    const { clock, director, pet } = settled('dog');
+    const reaction = director.pat(pet.id);
+    expect(reaction).not.toBeNull();
+    const ms = reaction?.ms ?? 0;
+    for (let t = 0; t < ms - 100; t += 100) {
+      clock.advance(100);
+      const now = director.frame().pets.find((p) => p.id === pet.id) as PetView;
+      expect(now.act).toBe(reaction?.act);
+      expect(now.mood).toBe(reaction?.mood);
+      expect(now.pos).toEqual(pet.pos);
+    }
+    clock.advance(300);
+    const after = director.frame().pets.find((p) => p.id === pet.id) as PetView;
+    expect(after.mood).toBeUndefined();
+    expect(PET_REACTIONS.map((r) => r.act)).not.toContain(after.act);
+  });
+
+  it('ignores a pat while the last one is still being reacted to', () => {
+    const { director, pet } = settled('cat');
+    expect(director.pat(pet.id)).not.toBeNull();
+    expect(director.pat(pet.id)).toBeNull();
+  });
+
+  it('never reacts the same way twice running', () => {
+    const { clock, director, pet } = settled('cat');
+    let last: string | null = null;
+    for (let i = 0; i < 40; i++) {
+      const reaction = director.pat(pet.id);
+      if (reaction) {
+        expect(reaction.act).not.toBe(last);
+        last = reaction.act;
+        clock.advance(reaction.ms + 10);
+      } else {
+        clock.advance(100);
+      }
+      director.frame();
+    }
+  });
+
+  it('has nothing to pet in an office without pets', () => {
+    const clock = manualClock(1000);
+    const director = new Director({ clock, rng: seededRng(7), idleLife: { residents: 4 } });
+    director.frame();
+    expect(director.pat('pet/cat')).toBeNull();
   });
 });

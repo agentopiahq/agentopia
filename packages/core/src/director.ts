@@ -29,7 +29,7 @@ import {
   between,
 } from './idle';
 import { PetLife, PetView } from './petLife';
-import { PetKind } from './pets';
+import { PetKind, PetReaction } from './pets';
 import { SequencedEvent } from './reader';
 import { isWalkable, route } from './route';
 import {
@@ -1617,6 +1617,15 @@ export class Director {
   }
 
   // ---- the pets ---------------------------------------------------------------
+
+  /**
+   * Pet one of the office pets (a click on it): it stops and reacts, mostly
+   * gladly, and then carries on. Returns how it took it, or null when it
+   * can't be petted right now (mid-jump, still reacting, or no such pet).
+   */
+  pat(petId: string): PetReaction | null {
+    return this.petLife?.pat(petId, this.clock.now()) ?? null;
+  }
 
   private petFrame(now: number, dtMs: number, actors: readonly Actor[]): PetView[] {
     if (this.petKinds.length === 0) {
