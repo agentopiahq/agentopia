@@ -1,9 +1,10 @@
-import { PetKind, PetView } from '@agentopia/core';
+import { PET_REACTIONS, PetKind, PetView } from '@agentopia/core';
 
 import { fontsReady } from '../kit/fonts';
 import { FONT } from '../kit/iso';
 import { SHEET } from '../kit/palette';
 import { drawPet, petPose } from '../pet';
+import { drawReactionFx, reactionPose } from '../petReaction';
 import { isSnapshotCapture, playToggle } from './lib/harness';
 
 /**
@@ -11,6 +12,9 @@ import { isSnapshotCapture, playToggle } from './lib/harness';
  * side, so their poses can be tuned without waiting for one to come up on
  * the floor. `PetAct` is the contract between core and the skin, so this
  * sheet is also the checklist a future skin has to fill in.
+ *
+ * Under them, every way each pet can take being petted (`PET_REACTIONS`),
+ * each played through to its end and started again after a breath.
  */
 
 const ACTS: ReadonlyArray<[PetView['act'], string]> = [
@@ -34,6 +38,20 @@ const ACTS: ReadonlyArray<[PetView['act'], string]> = [
   ['bat', 'batting a toy'],
 ];
 
+/** How each reaction to a pat reads on the sheet. */
+const REACTION_LABELS: Record<string, string> = {
+  purr: 'purring',
+  nuzzle: 'nuzzling',
+  roll: 'rolling over',
+  wag: 'wagging',
+  bounce: 'bouncing',
+  grumpy: 'grumpy',
+  meh: "can't be bothered",
+};
+
+/** The pause between one play of a reaction and the next, s. */
+const REACTION_GAP_S = 0.6;
+
 /** What only the cat does. */
 const CAT_ONLY: ReadonlySet<string> = new Set(['groom', 'climb', 'scratch', 'bat']);
 
@@ -48,13 +66,24 @@ function sheet(kind: PetKind, args: Args): HTMLElement {
   if (!isSnapshotCapture()) {
     wrap.append(toggle.el);
   }
-  const grid = document.createElement('div');
-  grid.style.cssText = 'display:flex;flex-wrap:wrap;gap:10px;margin-top:8px';
-  wrap.append(grid);
+  const section = (title: string): HTMLElement => {
+    const heading = document.createElement('div');
+    heading.textContent = title;
+    heading.style.cssText = 'font-size:18px;margin-top:14px';
+    const grid = document.createElement('div');
+    grid.style.cssText = 'display:flex;flex-wrap:wrap;gap:10px;margin-top:6px';
+    wrap.append(heading, grid);
+    return grid;
+  };
   const scale = args.scale;
   const w = 56 * scale;
-  const h = 46 * scale;
-  const cells = ACTS.filter(([act]) => kind === 'cat' || !CAT_ONLY.has(act)).map(([act, label]) => {
+  /** A cell for one pose; a `tall` one has room over the pet for its hearts. */
+  const cellIn = (
+    grid: HTMLElement,
+    label: string,
+    tall = false
+  ): { canvas: HTMLCanvasElement; dpr: number } => {
+    const h = 46 * scale + (tall ? 10 * scale : 0);
     const cell = document.createElement('figure');
     cell.style.cssText = 'margin:0;text-align:center;font-size:15px';
     const canvas = document.createElement('canvas');
@@ -66,23 +95,51 @@ function sheet(kind: PetKind, args: Args): HTMLElement {
     caption.textContent = label;
     cell.append(canvas, caption);
     grid.append(cell);
-    return { act, canvas, dpr };
-  });
+    return { canvas, dpr };
+  };
+  const actsGrid = section('what it gets up to');
+  const cells = ACTS.filter(([act]) => kind === 'cat' || !CAT_ONLY.has(act)).map(
+    ([act, label]) => ({
+      act,
+      ...cellIn(actsGrid, label),
+    })
+  );
+  const pattedGrid = section('being petted');
+  const reactions = PET_REACTIONS.filter((r) => r.kinds.includes(kind)).map((r) => ({
+    reaction: r,
+    ...cellIn(pattedGrid, REACTION_LABELS[r.act] ?? r.act, true),
+  }));
+
+  /** Clear a cell and put the floor down, ready for the pet to be drawn on it. */
+  const floor = (canvas: HTMLCanvasElement, dpr: number): CanvasRenderingContext2D => {
+    const g = canvas.getContext('2d') as CanvasRenderingContext2D;
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.clearRect(0, 0, canvas.width, canvas.height);
+    const k = scale * dpr;
+    g.setTransform(k, 0, 0, k, (w / 2) * dpr, canvas.height - 8 * scale * dpr);
+    // Its shadow on the floor.
+    g.fillStyle = SHEET.shadow;
+    g.globalAlpha = SHEET.shadowAlpha;
+    g.beginPath();
+    g.ellipse(0, 0, kind === 'cat' ? 9 : 11, 2.6, 0, 0, Math.PI * 2);
+    g.fill();
+    g.globalAlpha = 1;
+    return g;
+  };
 
   const draw = (t: number): void => {
+    for (const { reaction, canvas, dpr } of reactions) {
+      const g = floor(canvas, dpr);
+      const s = reaction.ms / 1000;
+      // Held on its last frame through the breath before it plays again; a
+      // still frame is caught halfway through, its hearts or huff up.
+      const at = isSnapshotCapture() ? s / 2 : Math.min(t % (s + REACTION_GAP_S), s - 0.001);
+      const pose = reactionPose(kind, reaction.act, at);
+      drawPet(g, kind, pose, `pet/${kind}`, t);
+      drawReactionFx(g, kind, reaction.act, pose, at, reaction.ms);
+    }
     for (const { act, canvas, dpr } of cells) {
-      const g = canvas.getContext('2d') as CanvasRenderingContext2D;
-      g.setTransform(1, 0, 0, 1, 0, 0);
-      g.clearRect(0, 0, canvas.width, canvas.height);
-      const k = scale * dpr;
-      g.setTransform(k, 0, 0, k, (w / 2) * dpr, (h - 8 * scale) * dpr);
-      // Its shadow on the floor.
-      g.fillStyle = SHEET.shadow;
-      g.globalAlpha = SHEET.shadowAlpha;
-      g.beginPath();
-      g.ellipse(0, 0, kind === 'cat' ? 9 : 11, 2.6, 0, 0, Math.PI * 2);
-      g.fill();
-      g.globalAlpha = 1;
+      const g = floor(canvas, dpr);
       const pet: PetView = {
         id: `pet/${kind}`,
         kind,
