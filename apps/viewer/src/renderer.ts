@@ -824,6 +824,12 @@ export interface RendererOptions {
    * December. Left out (the stories), the office stays plain unless a theme is picked.
    */
   calendar?: Clock;
+  /**
+   * A theme the office wears whatever this viewer picked or the season
+   * brings: the stories' theme toolbar. Picking one in the settings card
+   * still changes it for the visit.
+   */
+  theme?: ThemeId;
 }
 
 /** In page mode, how far the office stands in from the view's edges, in sheet pixels. */
@@ -899,6 +905,7 @@ export class CartoonRenderer {
     this.badge = options.badge;
     this.link = options.link;
     this.calendar = options.calendar;
+    this.fixedTheme = options.theme;
   }
 
   private app = new Application();
@@ -911,6 +918,8 @@ export class CartoonRenderer {
   private readonly link: TitleLink | undefined;
   /** The calendar the theme follows until one is picked (`RendererOptions.calendar`). */
   private readonly calendar: Clock | undefined;
+  /** The theme worn whatever was picked (`RendererOptions.theme`). */
+  private readonly fixedTheme: ThemeId | undefined;
   /** The theme this viewer picked, or null while the season picks it. */
   private themePick: ThemeId | null = null;
   /** In page mode: what stays put while the camera moves, pinned to the view's corners. */
@@ -1094,7 +1103,7 @@ export class CartoonRenderer {
     useStyle(styleById(localStore()?.getItem(STYLE_KEY)));
     // And the theme it picked, or else the season's.
     this.themePick = pickedTheme(localStore()?.getItem(THEME_KEY));
-    useTheme(this.themePick ?? this.seasonsTheme());
+    useTheme(this.fixedTheme ?? this.themePick ?? this.seasonsTheme());
     // And whether its sky keeps its own local time.
     this.skyClock.keepLocalTime(localStore()?.getItem(DAYLIGHT_KEY) === 'local');
     await this.app.init({
@@ -1416,8 +1425,11 @@ export class CartoonRenderer {
     this.wearTheme(this.seasonsTheme());
   }
 
-  /** The theme the season brings now: none without a calendar. */
+  /** The theme the season brings now: none without a calendar, or the fixed one. */
   private seasonsTheme(): ThemeId {
+    if (this.fixedTheme) {
+      return this.fixedTheme;
+    }
     return this.calendar ? seasonalTheme(this.calendar.now()) : 'none';
   }
 

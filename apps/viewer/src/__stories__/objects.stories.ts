@@ -4,6 +4,7 @@ import { SHEET } from '../kit/palette';
 import { OBJECTS, ObjectName, OfficeObject } from '../objects';
 import { drawObject, makeCanvas, measure } from '../objects/bake';
 import { PieceState } from '../objects/types';
+import { activeTheme } from '../theme';
 
 /**
  * The object sheet: every piece of office furniture on its own plate, drawn
@@ -47,12 +48,18 @@ function plate(obj: OfficeObject, args: Args, state?: PieceState, label?: string
     const ctx = canvas.getContext('2d') as CanvasRenderingContext2D;
     ctx.scale(dpr, dpr);
     const k = new Iso(ctx, { unit, origin: [-rect.x, -rect.y], lineScale: args.scale });
-    drawObject(k, obj, place, args.shadow, state);
+    drawObject(k, obj, place, args.shadow, dressed(state));
     host.replaceChildren(canvas, caption(obj, label));
   };
   draw();
   void fontsReady().then(draw);
   return host;
+}
+
+/** A piece's state in the theme picked in the toolbar, as the office tells every piece. */
+function dressed(state?: PieceState): PieceState | undefined {
+  const theme = activeTheme();
+  return theme === 'none' || state?.theme ? state : { ...state, theme };
 }
 
 function caption(obj: OfficeObject, label?: string): HTMLElement {
