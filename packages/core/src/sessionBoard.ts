@@ -11,12 +11,15 @@ import { SessionPhase, SessionState, deskName } from './state';
  * - `idle`: its turn is over and it waits on you; its lead sits, then naps.
  * - `ended`: it said goodbye, or went quiet long enough that its lead left
  *   (`IDLE_LEAVE_MS`, the same wait that frees the desk).
+ * - `archived`: you put it away in the agent's app. No hook says so (archiving
+ *   a Claude desktop thread fires none); the server reads it from the app's
+ *   own records, so it is a fact about the entry, and it wins over the rest.
  *
  * Pure: the time comes in as `now`, so the server, the website's demo and the
  * tests all place a session the same way.
  */
 
-export const SESSION_STAGES = ['working', 'asking', 'idle', 'ended'] as const;
+export const SESSION_STAGES = ['working', 'asking', 'idle', 'ended', 'archived'] as const;
 export type SessionStage = (typeof SESSION_STAGES)[number];
 
 /** The most notes a report carries for one stage; the rest are only counted. */
@@ -43,6 +46,8 @@ export interface BoardEntry {
    * not a session on the board, as it never takes a desk.
    */
   worked: boolean;
+  /** Archived in the agent's own app, where the server could tell. */
+  archived?: boolean;
 }
 
 /** A session's note on the board. */
@@ -82,9 +87,12 @@ export function boardEntry(bus: string, state: SessionState, harness?: string): 
 
 /** Where a session is in its life at `now`. */
 export function sessionStage(
-  entry: Pick<BoardEntry, 'phase' | 'lastEventAt'>,
+  entry: Pick<BoardEntry, 'phase' | 'lastEventAt' | 'archived'>,
   now: number
 ): SessionStage {
+  if (entry.archived) {
+    return 'archived';
+  }
   if (entry.phase === 'closed') {
     return 'ended';
   }

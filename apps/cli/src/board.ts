@@ -6,6 +6,7 @@ import {
   boardEntry,
   busHarness,
   emptySession,
+  harnessSessionIds,
   isSessionHeader,
   parseRecords,
   reduce,
@@ -13,6 +14,7 @@ import {
 } from '@agentopia/core';
 import { readFile, readdir, stat } from 'node:fs/promises';
 
+import { ArchiveSource, ClaudeDesktopArchive } from './desktopArchive';
 import { harnessFor } from './harness';
 import { busPath, sessionsDir } from './paths';
 
@@ -25,11 +27,17 @@ export interface BoardSource {
 interface Cached {
   mtimeMs: number;
   size: number;
-  entry: BoardEntry | null;
+  read: BusOnBoard | null;
+}
+
+/** A bus as the board sees it, and the harness sessions it ran (to find it in an app's archive). */
+export interface BusOnBoard {
+  entry: BoardEntry;
+  sessions: string[];
 }
 
 /** One bus, read whole and reduced, as the board sees it; null if it holds nothing readable. */
-export function readBoardEntry(bus: string, text: string): BoardEntry | null {
+export function readBoardEntry(bus: string, text: string): BusOnBoard | null {
   const records = parseRecords(text);
   if (records.length === 0) {
     return null;
@@ -50,7 +58,7 @@ export function readBoardEntry(bus: string, text: string): BoardEntry | null {
       state = reduce(state, event);
     }
   }
-  return boardEntry(bus, state, harness.id);
+  return { entry: boardEntry(bus, state, harness.id), sessions: harnessSessionIds(records) };
 }
 
 /**
@@ -61,7 +69,11 @@ export function readBoardEntry(bus: string, text: string): BoardEntry | null {
 export class RecordedBoard implements BoardSource {
   private readonly cache = new Map<string, Cached>();
 
+  /** `archives`: where each harness's app says which conversations were archived. */
+  constructor(private readonly archives: ArchiveSource[] = [new ClaudeDesktopArchive()]) {}
+
   async report(now: number): Promise<SessionBoardReport> {
+    await Promise.all(this.archives.map((archive) => archive.refresh()));
     let ids: string[];
     try {
       ids = await readdir(sessionsDir());
@@ -70,9 +82,11 @@ export class RecordedBoard implements BoardSource {
     }
     const entries: BoardEntry[] = [];
     for (const id of ids) {
-      const entry = await this.entry(id);
-      if (entry) {
-        entries.push(entry);
+      const read = await this.read(id);
+      if (read) {
+        const archive = this.archives.find((a) => a.harness === read.entry.harness);
+        const archived = archive?.archived(read.sessions) ?? false;
+        entries.push(archived ? { ...read.entry, archived } : read.entry);
       }
     }
     // A deleted session is forgotten.
@@ -85,7 +99,7 @@ export class RecordedBoard implements BoardSource {
     return sessionBoard(entries, now);
   }
 
-  private async entry(id: string): Promise<BoardEntry | null> {
+  private async read(id: string): Promise<BusOnBoard | null> {
     const path = busPath(id);
     let info;
     try {
@@ -95,16 +109,16 @@ export class RecordedBoard implements BoardSource {
     }
     const cached = this.cache.get(id);
     if (cached && cached.mtimeMs === info.mtimeMs && cached.size === info.size) {
-      return cached.entry;
+      return cached.read;
     }
-    let entry: BoardEntry | null = null;
+    let read: BusOnBoard | null = null;
     try {
-      entry = readBoardEntry(id, await readFile(path, 'utf8'));
+      read = readBoardEntry(id, await readFile(path, 'utf8'));
     } catch {
       // Unreadable now; try again next time.
       return null;
     }
-    this.cache.set(id, { mtimeMs: info.mtimeMs, size: info.size, entry });
-    return entry;
+    this.cache.set(id, { mtimeMs: info.mtimeMs, size: info.size, read });
+    return read;
   }
 }

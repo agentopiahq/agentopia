@@ -1,8 +1,10 @@
-import { appendFileSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { get } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { RecordedBoard } from '../board';
+import { ClaudeDesktopArchive } from '../desktopArchive';
 import { busPath } from '../paths';
 import { FLOOR_WINDOW_MS, RunningServer, startOfficeServer } from '../server';
 import { createSession } from '../session';
@@ -221,8 +223,26 @@ describe('office server', () => {
     const opened = createSession('claude', []).id;
     record(opened, 'sid-opened', 'SessionStart', { src: 'resume' });
     record(opened, 'sid-opened', 'SessionEnd');
+    // Archived in the desktop app, which no hook says: its own record does.
+    const filed = createSession('claude', []).id;
+    record(filed, 'sid-filed', 'UserPromptSubmit', { msg: 'Rename the repo' });
+    record(filed, 'sid-filed', 'Stop');
+    const store = join(home, 'desktop');
+    mkdirSync(join(store, 'org', 'workspace'), { recursive: true });
+    writeFileSync(
+      join(store, 'org', 'workspace', 'local_1.json'),
+      JSON.stringify({ sessionId: 'local_1', cliSessionId: 'sid-filed', isArchived: true })
+    );
+    writeFileSync(
+      join(store, 'org', 'workspace', 'local_2.json'),
+      JSON.stringify({ sessionId: 'local_2', cliSessionId: 'sid-done', isArchived: false })
+    );
 
-    running = await startOfficeServer({ viewerDist: home, port: 0 });
+    running = await startOfficeServer({
+      viewerDist: home,
+      port: 0,
+      board: new RecordedBoard([new ClaudeDesktopArchive([store])]),
+    });
     const body = (await json(`${running.url}/api/board`)) as {
       stages: Record<string, Array<{ bus: string; name?: string }>>;
       counts: Record<string, number>;
@@ -233,7 +253,8 @@ describe('office server', () => {
     ]);
     expect(body.stages.asking.map((c) => c.bus)).toEqual([asks]);
     expect(body.stages.ended.map((c) => c.bus)).toEqual([done]);
-    expect(body.counts).toEqual({ working: 1, asking: 1, idle: 0, ended: 1 });
+    expect(body.stages.archived.map((c) => c.bus)).toEqual([filed]);
+    expect(body.counts).toEqual({ working: 1, asking: 1, idle: 0, ended: 1, archived: 1 });
   });
 
   it('has no board without a source', async () => {

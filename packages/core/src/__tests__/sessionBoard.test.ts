@@ -49,6 +49,16 @@ describe('sessionStage', () => {
     expect(sessionStage({ phase, lastEventAt: NOW - quietFor }, NOW)).toBe(stage);
   });
 
+  it.each<[SessionPhase, number]>([
+    ['working', 1000],
+    ['closed', 1000],
+    ['waiting_on_user', IDLE_LEAVE_MS + 1],
+  ])('places an archived session as archived, %s or not', (phase, quietFor) => {
+    expect(sessionStage({ phase, lastEventAt: NOW - quietFor, archived: true }, NOW)).toBe(
+      'archived'
+    );
+  });
+
   it('places a session that never did anything as ended', () => {
     expect(sessionStage({ phase: 'empty' }, NOW)).toBe('ended');
   });
@@ -110,6 +120,7 @@ describe('sessionBoard', () => {
         entry({ bus: 'waits', phase: 'waiting_on_user' }),
         entry({ bus: 'newer', phase: 'closed', lastEventAt: NOW - DAY, startedAt: NOW - DAY }),
         entry({ bus: 'nothing', worked: false }),
+        entry({ bus: 'put-away', phase: 'closed', archived: true }),
       ],
       NOW
     );
@@ -117,7 +128,8 @@ describe('sessionBoard', () => {
     expect(board.stages.asking.map((c) => c.bus)).toEqual(['asks']);
     expect(board.stages.idle.map((c) => c.bus)).toEqual(['waits']);
     expect(board.stages.ended.map((c) => c.bus)).toEqual(['newer', 'old']);
-    expect(board.counts).toEqual({ working: 1, asking: 1, idle: 1, ended: 2 });
+    expect(board.stages.archived.map((c) => c.bus)).toEqual(['put-away']);
+    expect(board.counts).toEqual({ working: 1, asking: 1, idle: 1, ended: 2, archived: 1 });
   });
 
   it('counts every session but carries only the newest notes', () => {
