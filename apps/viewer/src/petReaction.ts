@@ -151,24 +151,26 @@ function rolledOver(kind: PetKind, t: number): PetPose {
     const paddle = Math.sin(t * 8 + i * 1.7) * 0.9;
     return {
       hip,
-      foot: { x: hip.x + (lean as number) + paddle * 0.5, y: body.y - body.ry - 3.6 + paddle },
+      foot: { x: hip.x + (lean as number) + paddle * 0.5, y: body.y - body.ry - 5 + paddle },
       far: far as boolean,
     };
   });
   const sweep = Math.sin(t * (kind === 'dog' ? 12 : 3));
+  // The dog's short tail thumps the floor; the cat's long one swishes along it.
+  const reach = kind === 'dog' ? 1.45 : 2;
   return {
     body,
-    head: { x: b.head.x - 0.6, y: -b.head.r * 0.92, tilt: -0.55 },
+    head: { x: b.head.x - 0.6, y: -b.head.r * 0.92, tilt: -0.4 },
     legs,
     tail: [
       { x: body.x - body.rx * 0.9, y: body.y + body.ry * 0.4 },
       { x: body.x - body.rx * 1.4, y: -0.6 },
-      { x: body.x - body.rx * 1.7, y: -1.2 + sweep },
-      { x: body.x - body.rx * 2, y: -0.8 + sweep * 2.2 },
+      { x: body.x - body.rx * (reach - 0.3), y: -1.2 + sweep },
+      { x: body.x - body.rx * reach, y: -1.6 + sweep * 2.2 },
     ],
     eyes: 'happy',
     mouth: kind === 'dog' ? 'tongue' : 'open',
-    flap: -0.4,
+    flap: 0.8,
     zzz: false,
     upside: true,
   };
