@@ -104,7 +104,8 @@ home (`Director.dismiss`) for one that left without a goodbye, such as an archiv
 it comes back on its next event, and the page remembers the dismissal across reloads
 (`src/dismissed.ts`). The
 session board puts every recorded session on a sticky note in its stage's column (working,
-asking, idle, ended; core's `sessionBoard`), from the server's `/api/board` (polled every five
+asking, idle, ended, archived; core's `sessionBoard`; archived is read from the desktop app's own
+records by the CLI's `desktopArchive.ts`, as no hook fires for it), from the server's `/api/board` (polled every five
 seconds by `src/board.ts`), with a week of sessions a day charted at the idle column's foot; it
 opens up close (`src/boardEditor.ts`) to read every note, edit the title, draw in the tray's
 three markers, rub out with the eraser, or wipe it. The usage board over the print corner

@@ -341,7 +341,7 @@ export class BoardEditor {
         note.dataset.bus = card.bus;
         css(
           note,
-          `position:relative;width:96px;height:72px;background:${STAGE_COLOURS[stage]};` +
+          `position:relative;width:84px;height:70px;background:${STAGE_COLOURS[stage]};` +
             `box-shadow:1px 3px 4px rgba(31,29,26,0.25);transform:rotate(${tilt}deg);` +
             'display:flex;flex-direction:column;'
         );
@@ -350,7 +350,7 @@ export class BoardEditor {
         const text = document.createElement('div');
         // Cut to what three lines hold, so no clipped fourth line peeks out under them.
         const words = noteText(card);
-        text.textContent = words.length > 40 ? `${words.slice(0, 38).trimEnd()}…` : words;
+        text.textContent = words.length > 34 ? `${words.slice(0, 32).trimEnd()}…` : words;
         css(
           text,
           `flex:none;max-height:3.6em;margin:2px 6px 0;font:700 13px/1.2 ${FONT.hand};` +

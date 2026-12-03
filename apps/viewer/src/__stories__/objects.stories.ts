@@ -118,8 +118,20 @@ const quietBoard = (() => {
   const live = [...sample.stages.working, ...sample.stages.asking, ...sample.stages.idle];
   return {
     ...sample,
-    stages: { working: [], asking: [], idle: [], ended: [...live, ...sample.stages.ended] },
-    counts: { working: 0, asking: 0, idle: 0, ended: sample.counts.ended + live.length },
+    stages: {
+      working: [],
+      asking: [],
+      idle: [],
+      ended: [...live, ...sample.stages.ended],
+      archived: sample.stages.archived,
+    },
+    counts: {
+      ...sample.counts,
+      working: 0,
+      asking: 0,
+      idle: 0,
+      ended: sample.counts.ended + live.length,
+    },
   };
 })();
 

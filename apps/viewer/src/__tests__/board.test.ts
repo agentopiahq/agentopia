@@ -74,7 +74,7 @@ describe('session board report', () => {
       NOW
     );
     expect(board.stages.working).toEqual([{ bus: 'a', at: 0 }]);
-    expect(board.counts).toEqual({ working: 1, asking: 0, idle: 0, ended: 12 });
+    expect(board.counts).toEqual({ working: 1, asking: 0, idle: 0, ended: 12, archived: 0 });
     expect(board.days).toEqual(new Array(BOARD_DAYS).fill(0));
   });
 
@@ -138,7 +138,8 @@ describe('the demo board', () => {
     );
     expect(board.stages.working.map((c) => c.bus)).toEqual(['a']);
     expect(board.stages.asking.map((c) => c.bus)).toEqual(['b']);
-    expect(board.counts.ended).toBeGreaterThan(20);
+    expect(board.counts.ended + board.counts.archived).toBeGreaterThan(20);
+    expect(board.counts.archived).toBeGreaterThan(0);
     expect(board.days.reduce((a, b) => a + b, 0)).toBeGreaterThan(20);
     // Seeded: the same week every time.
     expect(mockSessionBoard([], NOW)).toEqual(mockSessionBoard([], NOW));

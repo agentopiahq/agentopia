@@ -31,6 +31,8 @@ function pastSessions(now: number): BoardEntry[] {
       startedAt,
       lastEventAt: startedAt + Math.floor((5 + rng() * 40) * 60_000),
       worked: true,
+      // Most of what is older than a day has been tidied away.
+      archived: now - startedAt > DAY && rng() < 0.7,
     };
   });
 }

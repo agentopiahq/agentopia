@@ -88,7 +88,7 @@ const SAMPLE_AT = 1_800_000_000_000;
 export const whiteboard: OfficeObject = {
   name: 'Whiteboard',
   blurb:
-    'The session board: every session by stage (working, asking, idle, ended), and a week of them.',
+    'The session board: every session by stage (working, asking, idle, ended, archived), and a week of them.',
   bounds: box3([-1.85, 0, 0.75], [1.85, 0.22, 2.55]),
   footprint: box3([-1.8, 0, 0.8], [1.8, 0.16, 2.5]),
 
@@ -149,15 +149,10 @@ export const whiteboard: OfficeObject = {
               );
             }
             const total = sessions.counts[SESSION_STAGES[i]];
-            marker(
-              k,
-              [cx0 + colW / 2, top - 0.02],
-              yy,
-              total > 0 ? `${head} · ${total}` : head,
-              0.1,
-              MAT.graphite.d,
-              'center'
-            );
+            const label = total > 0 ? `${head} · ${total}` : head;
+            // As big as the column's width lets the longest heading be.
+            const size = Math.min(0.1, (colW - 0.08) / (label.length * 0.62));
+            marker(k, [cx0 + colW / 2, top - 0.02], yy, label, size, MAT.graphite.d, 'center');
           });
           k.line(
             [
@@ -174,7 +169,8 @@ export const whiteboard: OfficeObject = {
             const cx = x0 + 0.12 + col * colW + colW / 2;
             const notes = sessions.stages[stage];
             for (let j = 0; j < shownNotes(content, sessions, col); j++) {
-              const x = cx + (j % 2 === 0 ? -0.18 : 0.18);
+              const spread = Math.min(0.18, colW * 0.25);
+              const x = cx + (j % 2 === 0 ? -spread : spread);
               const z = top - 0.32 - Math.floor(j / 2) * 0.33;
               const tilt = ((col * 7 + j * 3) % 5) * 0.025 - 0.05;
               const color = STAGE_COLOURS[stage];

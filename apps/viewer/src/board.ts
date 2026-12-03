@@ -24,6 +24,7 @@ export const STAGE_HEADS: Record<SessionStage, string> = {
   asking: 'ASKING',
   idle: 'IDLE',
   ended: 'ENDED',
+  archived: 'ARCHIVED',
 };
 
 /** The column heads, left to right. */
@@ -35,6 +36,7 @@ export const STAGE_BLURBS: Record<SessionStage, string> = {
   asking: 'waiting on your approval',
   idle: 'turn done, waiting on you',
   ended: 'said goodbye, or quiet long enough that its lead left',
+  archived: 'archived in the app',
 };
 
 /** Each stage's sticky notes, one colour per column. */
@@ -43,6 +45,7 @@ export const STAGE_COLOURS: Record<SessionStage, string> = {
   asking: '#f3a6b8',
   idle: '#9fcbe8',
   ended: '#b8d6a0',
+  archived: '#d8d2c6',
 };
 
 /** The viewer's own part of the board. */
@@ -202,6 +205,15 @@ export function sampleSessionBoard(now: number): SessionBoardReport {
     'Tidy up the office',
     'Dark mode for the dashboard',
   ].map((name, i) => card(`sample-ended-${i}`, name, (i + 1) * 5 * HOUR));
+  const archived = [
+    'Upgrade to Next.js 16',
+    'Rename Customer to Account',
+    'Set up error tracking',
+    'Fix uploads on Safari',
+    'Write the quickstart',
+    'Retry failed S3 uploads',
+    'Move cron jobs to a queue',
+  ].map((name, i) => card(`sample-archived-${i}`, name, (i + 2) * 9 * HOUR));
   return {
     at: now,
     stages: {
@@ -212,8 +224,9 @@ export function sampleSessionBoard(now: number): SessionBoardReport {
       asking: [card('sample-asking-0', 'Prune unused dependencies', 40_000)],
       idle: [card('sample-idle-0', 'Cache the pricing page', 150_000)],
       ended,
+      archived,
     },
-    counts: { working: 2, asking: 1, idle: 1, ended: 23 },
+    counts: { working: 2, asking: 1, idle: 1, ended: 23, archived: 41 },
     days: [3, 5, 2, 0, 4, 6, 5],
   };
 }
