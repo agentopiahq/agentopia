@@ -102,6 +102,10 @@ async function boot(): Promise<void> {
 
   // Seeks swap in a fresh director, so the render loop reads a slot.
   let director!: Director;
+  // A click on the cat or the dog pets it.
+  renderer.onPatPet = (id): void => {
+    director.pat(id);
+  };
   let beforeRender: (() => void) | null = null;
   let onFrame: ((frame: OfficeFrame) => void) | null = null;
 
