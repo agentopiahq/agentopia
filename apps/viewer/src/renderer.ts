@@ -8,6 +8,7 @@ import {
   DeskView,
   OfficeFrame,
   PetView,
+  SessionBoardReport,
   UsageReport,
 } from '@agentopia/core';
 import {
@@ -25,7 +26,13 @@ import {
   Texture,
 } from 'pixi.js';
 
-import { BoardContent, DEFAULT_BOARD, normalizeBoard } from './board';
+import {
+  BoardContent,
+  DEFAULT_BOARD,
+  normalizeBoard,
+  sampleSessionBoard,
+  sessionBoardKey,
+} from './board';
 import { BoardEditor } from './boardEditor';
 import {
   AgentRig,
@@ -1022,6 +1029,9 @@ export class CartoonRenderer {
   private contextGlances = new Map<string, number>();
   /** What the usage board shows; unset, its authored sample day (the marketing site, stories). */
   private usage: UsageBoardState | undefined = undefined;
+  /** Every session by stage, for the session board; unset, its authored afternoon (stories). */
+  private sessions: SessionBoardReport | undefined = undefined;
+  private sessionsKey = '';
   /** The piece the popover is open on, and the piece under the pointer. */
   private open: Baked | null = null;
   private hovering = false;
@@ -1566,7 +1576,7 @@ export class CartoonRenderer {
     const key = pieceKey(piece);
     const state = this.store.get(key);
     if (piece.name === 'mobileBoard') {
-      return { ...state, inkImage: this.inkImages.get(key) };
+      return { ...state, inkImage: this.inkImages.get(key), sessions: this.sessions };
     }
     if (piece.name === 'clock') {
       return { ...state, minutes: this.clockMinute };
@@ -2677,7 +2687,7 @@ export class CartoonRenderer {
   /**
    * What a tap does: a part that does one thing does it; any other part
    * opens its popover (its label, and its controls if it has several); the
-   * sprint board opens up close; the floor closes whatever is open.
+   * session board opens up close; the floor closes whatever is open.
    */
   private tap(e: PointerEvent): void {
     if (this.editor?.isOpen || this.usagePanel?.isOpen || this.contextPanel?.isOpen) {
@@ -2740,7 +2750,7 @@ export class CartoonRenderer {
       this.hint?.hide();
       const board = normalizeBoard(this.store.wanted(hit.key).board ?? DEFAULT_BOARD);
       this.editingBoard = hit;
-      this.editor?.open(board);
+      this.editor?.open(board, this.sessions ?? sampleSessionBoard(this.calendar?.now() ?? 0));
     }
     this.hover(e);
   }
@@ -2910,6 +2920,26 @@ export class CartoonRenderer {
     this.usagePanel?.update(report, options);
     for (const baked of this.mounted) {
       if (baked.piece.name === 'usageBoard') {
+        this.dirty.add(baked.key);
+      }
+    }
+  }
+
+  /**
+   * Every recorded session by stage, from the server (`/api/board`), or made
+   * up where there is none: the board in the room redraws when what it shows
+   * changes, and the board open up close follows along.
+   */
+  setSessionBoard(report: SessionBoardReport): void {
+    this.sessions = report;
+    this.editor?.setSessions(report);
+    const key = sessionBoardKey(report);
+    if (key === this.sessionsKey) {
+      return;
+    }
+    this.sessionsKey = key;
+    for (const baked of this.standing) {
+      if (baked.piece.name === 'mobileBoard') {
         this.dirty.add(baked.key);
       }
     }

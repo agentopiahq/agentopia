@@ -10,7 +10,7 @@
  * - The far left wall is the window wall; the desks stand together in its
  *   daylight toward its near corner, one block of two rows of four, side-on
  *   to the glass so no screen faces it. A huddle table and the freestanding
- *   sprint board stand in the open floor beside them; café tables stand by
+ *   session board stand in the open floor beside them; café tables stand by
  *   the kitchen.
  * - A storage bank of cabinets on the near right wall, and a low pair
  *   behind the desk block, so every desk has filing close by.
@@ -343,7 +343,7 @@ export const SET_DRESSING: Rect[] = [
   // The storage bank on the near right wall, and the pair behind the desks.
   { x0: 21.0, y0: 7.95, x1: 21.7, y1: 11.4 },
   { x0: 4.15, y0: 7.0, x1: 5.9, y1: 7.6 },
-  // The sprint board and the huddle table with its four chairs.
+  // The session board and the huddle table with its four chairs.
   { x0: 14.45, y0: 9.85, x1: 18.35, y1: 10.8 },
   { x0: 15.15, y0: 11.15, x1: 17.65, y1: 13.65 },
   // The lounge: the screen, the two sofas, the armchair, the bean bag and

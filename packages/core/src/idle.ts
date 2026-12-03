@@ -180,7 +180,7 @@ export const MEETING_SEATS: Seat[] = [
   seat(MEETING_CX + 1.95, MEETING_CY, -1, 0),
 ];
 
-/** Where to stand reading the sprint board, either side of the huddle table. */
+/** Where to stand reading the session board, either side of the huddle table. */
 const BOARD = { x: 16.4, y: 10.3 };
 export const BOARD_SPOTS: Point[] = [
   { x: 14.6, y: 11.25 },
@@ -451,7 +451,7 @@ export const IDLE_ACTIVITIES: IdleActivity[] = [
   },
   {
     id: 'whiteboard',
-    label: 'read the sprint board',
+    label: 'read the session board',
     weight: 1.2,
     people: 1,
     plan(ctx) {

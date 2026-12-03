@@ -103,9 +103,11 @@ the floor, an occupied desk's annotation offers "Clear this desk", which sends i
 home (`Director.dismiss`) for one that left without a goodbye, such as an archived thread;
 it comes back on its next event, and the page remembers the dismissal across reloads
 (`src/dismissed.ts`). The
-sprint board opens up close (`src/boardEditor.ts`, over `src/board.ts`): edit the title and
-the notes, add, tear off and drag notes between columns, draw in the tray's three markers,
-rub out with the eraser, or wipe it. The usage board over the print corner
+session board puts every recorded session on a sticky note in its stage's column (working,
+asking, idle, ended; core's `sessionBoard`), from the server's `/api/board` (polled every five
+seconds by `src/board.ts`), with a week of sessions a day charted at the idle column's foot; it
+opens up close (`src/boardEditor.ts`) to read every note, edit the title, draw in the tray's
+three markers, rub out with the eraser, or wipe it. The usage board over the print corner
 (`src/objects/usageBoard.ts`) shows today's API-rate cost, the last seven days as marker
 bars and today's spend by agent on sticky notes, from the server's `/api/usage` (polled every
 minute by `src/usage.ts`); a click opens the ledger (`src/usagePanel.ts`): daily, weekly or
