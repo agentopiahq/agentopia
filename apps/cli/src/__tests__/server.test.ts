@@ -15,8 +15,8 @@ interface Envelope {
   event: { kind: string };
 }
 
-function record(id: string, sid: string, ev = 'SessionStart'): void {
-  appendFileSync(busPath(id), `${JSON.stringify({ ts: Date.now(), ev, sid })}\n`);
+function record(id: string, sid: string, ev = 'SessionStart', extra: object = {}): void {
+  appendFileSync(busPath(id), `${JSON.stringify({ ts: Date.now(), ev, sid, ...extra })}\n`);
 }
 
 function age(id: string, agoMs: number): void {
@@ -205,5 +205,39 @@ describe('office server', () => {
     expect(byId.get(live)).toMatchObject({ live: true, ended: false });
     expect(byId.get(ended)).toMatchObject({ live: false, ended: true });
     expect(byId.get(live)?.updatedAt).toBeGreaterThan(0);
+  });
+
+  it('places every recorded session that did anything on the board, by stage', async () => {
+    const busy = createSession('claude', []).id;
+    record(busy, 'sid-busy');
+    record(busy, 'sid-busy', 'UserPromptSubmit', { msg: 'Fix the login bug' });
+    const asks = createSession('claude', []).id;
+    record(asks, 'sid-asks', 'UserPromptSubmit', { msg: 'Delete the build folder' });
+    record(asks, 'sid-asks', 'PermissionRequest', { tool: 'Bash', detail: 'rm -rf build' });
+    const done = createSession('claude', []).id;
+    record(done, 'sid-done', 'UserPromptSubmit', { msg: 'Write the changelog' });
+    record(done, 'sid-done', 'Stop');
+    record(done, 'sid-done', 'SessionEnd');
+    const opened = createSession('claude', []).id;
+    record(opened, 'sid-opened', 'SessionStart', { src: 'resume' });
+    record(opened, 'sid-opened', 'SessionEnd');
+
+    running = await startOfficeServer({ viewerDist: home, port: 0 });
+    const body = (await json(`${running.url}/api/board`)) as {
+      stages: Record<string, Array<{ bus: string; name?: string }>>;
+      counts: Record<string, number>;
+    };
+
+    expect(body.stages.working).toEqual([
+      expect.objectContaining({ bus: busy, name: 'Fix the login bug' }),
+    ]);
+    expect(body.stages.asking.map((c) => c.bus)).toEqual([asks]);
+    expect(body.stages.ended.map((c) => c.bus)).toEqual([done]);
+    expect(body.counts).toEqual({ working: 1, asking: 1, idle: 0, ended: 1 });
+  });
+
+  it('has no board without a source', async () => {
+    running = await startOfficeServer({ viewerDist: home, port: 0, board: null });
+    expect(await json(`${running.url}/api/board`)).toEqual({ error: 'no board source' });
   });
 });
