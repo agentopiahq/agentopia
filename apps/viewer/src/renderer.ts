@@ -380,6 +380,10 @@ const SCREEN_H = (MONITOR_SCREEN.z1 - MONITOR_SCREEN.z0) * TILE;
 const FILL_STEPS = 40;
 /** What hovering an occupied desk's monitor says. */
 const MONITOR_HINT = "what's in context";
+/** What hovering a pet says. */
+const PET_HINT: Record<PetView['kind'], string> = { cat: 'pet the cat', dog: 'pet the dog' };
+/** How far round the pointer a pet is still hit, in sheet pixels: they are small. */
+const PET_REACH = 2.5;
 /** The clutter's title-bar tones, `CLUTTER_TONES` of them. */
 const CLUTTER_BARS = [MAT.cobalt.m, MAT.tomato.m, MAT.mint.d, MAT.mustard.m, MAT.slate.m].map(
   hexNum
@@ -1061,6 +1065,11 @@ export class CartoonRenderer {
    * popover; the control is offered only where the page sets this (the floor).
    */
   onDismissSession: ((bus: string) => void) | null = null;
+  /**
+   * Called with a pet's id when it is clicked, to pet it (`Director.pat`);
+   * pets are only clickable where the page sets this.
+   */
+  onPatPet: ((id: string) => void) | null = null;
   /** Called when "every session" is tapped, from one session's view. */
   onOpenFloor: (() => void) | null = null;
   private back = new Text({ text: '‹ every session', style: hand(18, LEAD, '700') });
@@ -2612,6 +2621,39 @@ export class CartoonRenderer {
   }
 
   /**
+   * The pet under a sheet point, if the page lets pets be petted and no
+   * furniture stands in front of it there (`over`, what `pieceAt` found). A
+   * pet is hit wherever it is drawn, give or take `PET_REACH`.
+   */
+  private petAt(x: number, y: number, over: Baked | null): string | null {
+    if (!this.onPatPet || this.drafting) {
+      return null;
+    }
+    const near = [
+      [0, 0],
+      [PET_REACH, 0],
+      [-PET_REACH, 0],
+      [0, PET_REACH],
+      [0, -PET_REACH],
+    ];
+    let best: { id: string; z: number } | null = null;
+    for (const [id, sprite] of this.pets) {
+      const { root, rig } = sprite;
+      if (!root.visible || (best && root.zIndex < best.z)) {
+        continue;
+      }
+      if (near.some(([dx, dy]) => rig.hit(x + dx - root.x, y + dy - root.y))) {
+        best = { id, z: root.zIndex };
+      }
+    }
+    // Furniture drawn over the pet there hides it; a wall behind never does.
+    if (!best || (over && this.standing.includes(over) && over.node.zIndex > best.z)) {
+      return null;
+    }
+    return best.id;
+  }
+
+  /**
    * The actor whose bubble's close mark is under a sheet point, if any. The
    * mark is hit a little wider than it is drawn, and never smaller on the
    * screen than a fingertip, however far out the camera is.
@@ -2651,6 +2693,13 @@ export class CartoonRenderer {
       return;
     }
     const hit = this.pieceAt(x, y);
+    const pet = this.petAt(x, y, hit);
+    if (pet) {
+      this.closePopover();
+      this.onPatPet?.(pet);
+      this.hover(e);
+      return;
+    }
     const monitor = this.monitorAt(e, hit);
     if (monitor) {
       this.closePopover();
@@ -2768,6 +2817,14 @@ export class CartoonRenderer {
       return;
     }
     const hit = this.pieceAt(x, y);
+    const pet = this.petAt(x, y, hit);
+    if (pet) {
+      this.hovering = true;
+      const r = this.app.canvas.getBoundingClientRect();
+      const kind = this.pets.get(pet)?.rig.kind ?? 'cat';
+      this.hint?.show(PET_HINT[kind], e.clientX - r.left, e.clientY - r.top);
+      return;
+    }
     if (this.monitorAt(e, hit)) {
       this.hovering = true;
       const r = this.app.canvas.getBoundingClientRect();

@@ -3,12 +3,16 @@ import { between } from './idle';
 import {
   PET_ACTIVITIES,
   PET_HOMES,
+  PET_REACTIONS,
   Perch,
   PetAct,
   PetActivity,
   PetAvatar,
   PetKind,
+  PetMood,
   PetPlanContext,
+  PetReaction,
+  PetReactionAct,
   PetStep,
   besideAvatar,
 } from './pets';
@@ -22,6 +26,10 @@ import { Point } from './stations';
  * there round the furniture, hold the step, move on, rest — plus the two
  * things only pets do: jump up onto a perch and back down, and keep beside
  * an avatar that is on the move.
+ *
+ * Petted (`pat`, a click on one in the viewer), a pet stops where it is,
+ * reacts, and then carries on with what it was doing; a grumpy one goes off
+ * and does something else instead.
  *
  * Pets take part in nothing else. No beat waits for them and nobody walks
  * round them; they keep out of the avatars' way instead, by never planning a
@@ -38,8 +46,10 @@ export interface PetView {
   z: number;
   /** Which way it faces along the floor, a unit vector. */
   dir: Point;
-  /** What it is doing: an activity's act, or getting somewhere. */
-  act: PetAct | 'stand' | 'walk' | 'trot' | 'jump' | 'climb';
+  /** What it is doing: an activity's act, getting somewhere, or reacting to a pat. */
+  act: PetAct | PetReactionAct | 'stand' | 'walk' | 'trot' | 'jump' | 'climb';
+  /** While it reacts to a pat: how it took it. */
+  mood?: PetMood;
   /** Which of `PET_ACTIVITIES` it is on, if any. */
   activity?: string;
   /** Milliseconds it has spent on `act`, for the renderer's loops. */
@@ -75,6 +85,14 @@ interface Jump {
   ms: number;
 }
 
+/** A pat being reacted to. */
+interface Petted {
+  reaction: PetReaction;
+  at: number;
+  /** What it was doing, to go back to. */
+  before: PetView['act'];
+}
+
 interface PetMind {
   activity: string | null;
   steps: PetStep[];
@@ -100,6 +118,9 @@ interface PetBody {
   perch: Perch | null;
   jump: Jump | null;
   mind: PetMind;
+  petted: Petted | null;
+  /** The last reaction it had, never had twice running. */
+  lastReaction: PetReaction | null;
 }
 
 const dist = (a: Point, b: Point): number => Math.hypot(a.x - b.x, a.y - b.y);
@@ -138,6 +159,8 @@ export class PetLife {
         pathFor: null,
         perch: null,
         jump: null,
+        petted: null,
+        lastReaction: null,
         mind: {
           activity: null,
           steps: [],
@@ -171,12 +194,73 @@ export class PetLife {
       dir: { ...pet.dir },
       act: pet.act,
       activity: pet.mind.activity ?? undefined,
+      mood: pet.petted?.reaction.mood,
       phase: now - pet.actSince,
       progress: this.progress(pet, now),
     }));
   }
 
+  /**
+   * Pet one: it stops and reacts, picked at random (weighted, never the same
+   * way twice running). Not in mid-air, nor while it is still reacting to the
+   * last pat. Returns how it took it, or null if it didn't.
+   */
+  pat(id: string, now: number): PetReaction | null {
+    const pet = this.pets.find((p) => p.id === id);
+    if (!pet || pet.jump || pet.petted) {
+      return null;
+    }
+    const all = PET_REACTIONS.filter((r) => r.kinds.includes(pet.kind));
+    const fresh = all.filter((r) => r.act !== pet.lastReaction?.act);
+    const pool = fresh.length > 0 ? fresh : all;
+    if (pool.length === 0) {
+      return null;
+    }
+    const total = pool.reduce((sum, r) => sum + r.weight, 0);
+    let roll = this.rng() * total;
+    let reaction = pool[pool.length - 1];
+    for (const r of pool) {
+      roll -= r.weight;
+      if (roll < 0) {
+        reaction = r;
+        break;
+      }
+    }
+    pet.petted = { reaction, at: now, before: pet.act };
+    pet.lastReaction = reaction;
+    this.setAct(pet, reaction.act, now);
+    return reaction;
+  }
+
+  /** Reacting to a pat: true while it still is. Once it is over, back to what it was doing. */
+  private stepPetted(pet: PetBody, now: number): boolean {
+    const petted = pet.petted;
+    if (!petted) {
+      return false;
+    }
+    const { reaction, at, before } = petted;
+    if (now - at < reaction.ms) {
+      this.setAct(pet, reaction.act, now);
+      return true;
+    }
+    pet.petted = null;
+    if (reaction.mood === 'grumpy') {
+      // Off it goes, to do something else.
+      this.finish(pet, now);
+      pet.mind.restUntil = now;
+    } else if (pet.mind.heldSince !== null) {
+      // The step it was holding picks up where it left off.
+      pet.mind.heldSince += reaction.ms;
+    }
+    const moving = before === 'walk' || before === 'trot';
+    this.setAct(pet, moving ? 'stand' : before, now);
+    return false;
+  }
+
   private progress(pet: PetBody, now: number): number {
+    if (pet.petted) {
+      return Math.min(1, (now - pet.petted.at) / pet.petted.reaction.ms);
+    }
     if (pet.jump) {
       return Math.min(1, (now - pet.jump.at) / pet.jump.ms);
     }
@@ -343,7 +427,7 @@ export class PetLife {
     avatars: readonly PetAvatar[],
     claimed: readonly Point[]
   ): void {
-    if (this.stepJump(pet, now)) {
+    if (this.stepJump(pet, now) || this.stepPetted(pet, now)) {
       return;
     }
     const mind = pet.mind;

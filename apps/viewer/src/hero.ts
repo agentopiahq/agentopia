@@ -106,6 +106,10 @@ export function mountHero(host: HTMLElement, options: HeroOptions = {}): () => v
     // Nor any transcripts: a desk's monitor opens a made-up breakdown of its context.
     renderer.contextSource = (bus) => Promise.resolve(mockContextReport(bus, systemClock.now()));
     renderer.contextDemo = true;
+    // A click on the cat or the dog pets it.
+    renderer.onPatPet = (id): void => {
+      director.pat(id);
+    };
     // The site's footer lives in the office's corners; its legal pages are on this site.
     unmountCredits = mountCredits(host, { clock: systemClock, site: '' });
     // Above the camera's mice, as in the app: a key that saves a picture of the whole view.

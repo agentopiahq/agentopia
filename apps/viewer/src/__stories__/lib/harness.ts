@@ -292,6 +292,12 @@ export function mountStory(options: StoryOptions): HTMLElement {
       return;
     }
     const run = freshRun(options);
+    // With the pets on the floor, a click on one pets it, as on the real floor.
+    renderer.onPatPet = options.idleLife?.pets?.length
+      ? (id): void => {
+          run.director.pat(id);
+        }
+      : null;
     // Silent fast-forward to the window: frames still tick so walks happen.
     for (let t = 0; t <= window_.t0; t += STEP_MS) {
       run.clock.set(run.start + t);

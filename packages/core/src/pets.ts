@@ -591,6 +591,50 @@ export const PET_ACTIVITIES: PetActivity[] = [
   },
 ];
 
+// ---- being petted ------------------------------------------------------------
+
+/** How a pet takes being petted: mostly gladly, now and then not. */
+export type PetMood = 'happy' | 'grumpy' | 'meh';
+
+/** What a pet does when petted, which the renderer poses (with its hearts, its huff, its shrug). */
+export type PetReactionAct =
+  | 'purr' // eyes shut, leaning into it, purring (the cat)
+  | 'wag' // sat up, tail going like mad, tongue out (the dog)
+  | 'roll' // over on its back, paws in the air, for a belly rub
+  | 'nuzzle' // pushing its head up into the hand
+  | 'bounce' // hopping on the spot, beside itself (the dog)
+  | 'grumpy' // ears back, a huff: not now
+  | 'meh'; // a yawn and a look away: it could not care less
+
+export interface PetReaction {
+  act: PetReactionAct;
+  mood: PetMood;
+  /** Which pets do it. */
+  kinds: readonly PetKind[];
+  /** How likely it is picked against the others. */
+  weight: number;
+  /** How long it lasts, ms. */
+  ms: number;
+}
+
+/**
+ * What a pet may do when petted. Mostly happy; the cat, being a cat, is a
+ * little more likely than the dog to be grumpy or not care. A grumpy pet
+ * goes off and does something else afterwards; any other carries on with
+ * what it was doing. Add one here, naming which pets do it.
+ */
+export const PET_REACTIONS: PetReaction[] = [
+  { act: 'purr', mood: 'happy', kinds: ['cat'], weight: 3, ms: 2400 },
+  { act: 'nuzzle', mood: 'happy', kinds: ['cat', 'dog'], weight: 2.5, ms: 2000 },
+  { act: 'roll', mood: 'happy', kinds: ['cat', 'dog'], weight: 2, ms: 2600 },
+  { act: 'wag', mood: 'happy', kinds: ['dog'], weight: 3, ms: 2200 },
+  { act: 'bounce', mood: 'happy', kinds: ['dog'], weight: 2, ms: 2000 },
+  { act: 'grumpy', mood: 'grumpy', kinds: ['cat'], weight: 1.2, ms: 1800 },
+  { act: 'grumpy', mood: 'grumpy', kinds: ['dog'], weight: 0.6, ms: 1800 },
+  { act: 'meh', mood: 'meh', kinds: ['cat'], weight: 1.2, ms: 2000 },
+  { act: 'meh', mood: 'meh', kinds: ['dog'], weight: 0.7, ms: 2000 },
+];
+
 /** Where each pet is first found: the cat in the sun, the dog by its bed. */
 export const PET_HOMES: Record<PetKind, Point> = {
   cat: SUN_SPOTS[0],
