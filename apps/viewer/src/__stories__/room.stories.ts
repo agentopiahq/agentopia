@@ -17,7 +17,7 @@ import {
   dressing,
 } from '../room';
 import { WEATHER_KINDS, WeatherKind, skyFor } from '../sky';
-import { THEMES, ThemeId } from '../theme';
+import { activeTheme } from '../theme';
 
 /**
  * The office with nobody in it: the Tinycharts sheet — paper, title block,
@@ -35,8 +35,6 @@ interface Args {
   weather?: WeatherKind;
   /** The moon's phase, 0 new to 0.5 full; left out, full. */
   moon?: number;
-  /** The theme the room is dressed in; left out, none. */
-  theme?: ThemeId;
 }
 
 function still(args: Args): HTMLElement {
@@ -50,7 +48,8 @@ function still(args: Args): HTMLElement {
       args.hour === undefined
         ? undefined
         : skyFor(args.hour * 60, args.weather ?? 'clear', 0, args.moon ?? 0.5);
-    const theme = args.theme ?? 'none';
+    // Dressed in the theme picked in the toolbar.
+    const theme = activeTheme();
     const dressed = dressing(theme);
     const stateOf = (piece: RoomPiece): PieceState | undefined => ({
       ...(sky && piece.name.startsWith('window') ? { sky } : {}),
@@ -189,10 +188,8 @@ export const OutsideInRain = {
  * tree by the door. The lights are drawn unlit here; the office flashes them.
  */
 export const AtChristmas = {
-  args: { zoom: 1, turn: 0, hour: 17.6, weather: 'snow', theme: 'christmas' },
-  argTypes: {
-    ...weatherArgs,
-    theme: { control: 'inline-radio' as const, options: THEMES.map((theme) => theme.id) },
-  },
+  args: { zoom: 1, turn: 0, hour: 17.6, weather: 'snow' },
+  argTypes: weatherArgs,
+  globals: { theme: 'christmas' },
   render: (args: Args) => still(args),
 };
