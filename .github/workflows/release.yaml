@@ -1,22 +1,14 @@
 name: Release
 
-# Changesets drives the release, in two steps:
-#   1. Run this workflow by hand (Actions > Release > Run workflow, on main). It
-#      gathers the pending changesets into a "Release v<version>" pull request
-#      that bumps agentopiahq and writes its changelog, then dispatches Check and Storybook on it (a pull request
-#      pushed with GITHUB_TOKEN triggers no pull_request workflows, but a
-#      workflow_dispatch from it does). Run it again to refresh that pull request.
-#   2. Merging that pull request bumps the packages' versions on main, which
-#      starts this workflow on its own: it publishes every version not yet on
-#      npm, pushes the tag and creates the GitHub releases.
-# Ordinary pushes to main never open a release pull request. See .changeset/README.md.
+# Run by hand on main to open or refresh the "Release v<version>" pull request.
+# Merging it bumps the version, which starts this workflow again to publish.
+# See .changeset/README.md.
 
 on:
   workflow_dispatch:
   push:
     branches:
       - main
-    # Only a version bump (the merged "Release v<version>" pull request) can publish.
     paths:
       - 'apps/cli/package.json'
 
@@ -40,25 +32,17 @@ jobs:
     name: Version or publish
     if: ${{ github.repository == 'agentopiahq/agentopia' && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
-    # npm's trusted publisher for agentopiahq names this environment, so only a
-    # job in it can publish. The environment only allows the main branch.
-    environment: npm
+    environment: npm # named by npm's trusted publisher; main only
     steps:
       - name: Checkout code
         uses: actions/checkout@v6
         with:
           fetch-depth: 0
-      # A push only ever publishes. Changesets merged after the version pull
-      # request was last refreshed would otherwise make the action open a new
-      # pull request instead, so set them aside in this checkout (nothing is
-      # committed); the next hand-run picks them up.
+      # A push only publishes; newer changesets wait for the next hand-run.
       - name: Set pending changesets aside
         if: ${{ github.event_name == 'push' }}
         run: find .changeset -name '*.md' ! -name README.md -delete
-      # The paths filter starts this workflow on any edit to that package.json
-      # file (a rename, a dependency), not only a version bump. Publish on a
-      # push only when the CLI's version actually changed, so an unreleased
-      # 0.0.0 never reaches npm.
+      # The paths filter fires on any edit to package.json, not just a bump.
       - name: Check for a version bump
         id: bump
         if: ${{ github.event_name == 'push' }}
@@ -80,41 +64,23 @@ jobs:
       - name: Version pull request, or publish
         id: changesets
         if: ${{ github.event_name != 'push' || steps.bump.outputs.bumped == 'true' }}
-        # v2 reads what was published from the Changesets v3 output file
-        # (CHANGESETS_OUTPUT, passed down through `yarn release`); v1 parsed
-        # v2's stdout, found nothing in v3's, and so pushed no tags and created
-        # no releases.
+        # v2 is the one that reads Changesets v3's output.
         uses: changesets/action@v2
         with:
           version-script: yarn version-packages
           publish-script: yarn release
-          # Only a placeholder: the version isn't known until the version
-          # script has run, so the next step retitles it "Release v<version>".
+          # Retitled "Release v<version>" below.
           pr-title: Release
           commit-message: Release
-          # Our headings carry a date (`## 0.2.0 - 2026-11-18`), which the
-          # action's exact-match lookup can't find, so it would put the whole
-          # changelog in each release. It still pushes the tags; the releases
-          # and the version pull request's description come from
-          # scripts/release-notes.mjs below.
+          # Dated headings break the action's notes; release-notes.mjs does them.
           create-github-releases: false
           push-git-tags: true
         env:
-          # Version headings are dated (scripts/changelogs.mjs) in the
-          # maintainer's time zone, not the runner's UTC.
+          # Changelog dates in the maintainer's time zone.
           TZ: America/Los_Angeles
-          # Changesets publishes with `yarn npm publish`, which signs in by npm
-          # trusted publishing: with no token configured, Yarn (4.10 and later)
-          # trades this job's GitHub OIDC token for a short-lived npm one. npm
-          # only grants it to the trusted publisher set on the package's
-          # settings page (this repository, this workflow file and the npm
-          # environment), so no NPM_TOKEN secret is needed. Yarn only tries
-          # OIDC with CI set (see env above), and a token set here
-          # (YARN_NPM_AUTH_TOKEN) would take precedence over it.
+          # Trusted publishing (OIDC, Yarn >= 4.10): no token. A token here would win.
           YARN_NPM_PUBLISH_REGISTRY: https://registry.npmjs.org
-          # npm only accepts provenance from a public source repository, and
-          # rejects the whole publish otherwise. Sign it whenever this one is
-          # public; it turns on by itself when the repository goes public.
+          # npm rejects provenance from a private repository.
           YARN_NPM_PUBLISH_PROVENANCE: ${{ github.event.repository.private == false }}
       - name: Create the GitHub releases
         if: ${{ steps.changesets.outputs.published == 'true' }}
