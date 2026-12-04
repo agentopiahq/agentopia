@@ -170,8 +170,8 @@ export const usageBoard: OfficeObject = {
               small(`month ${money(glance.month)}`, z0 + 0.1);
             } else if (usage === 'reading') {
               // Counting it up by hand, stroke by stroke, until the first report lands.
-              marker(k, [x0 + 0.16, z1 - 0.56], yy, 'adding up…', 0.12, SHEET.lead);
-              tally(k, x0 + 0.22, z0 + 0.2, yy, 0.3, loadingStep(state), BLUE);
+              marker(k, [x0 + 0.16, z1 - 0.52], yy, 'adding up…', 0.12, SHEET.lead);
+              tally(k, x0 + 0.26, z0 + 0.14, yy, 0.3, loadingStep(state), BLUE);
             } else {
               marker(k, [x0 + 0.16, z1 - 0.6], yy, 'no usage here', 0.12, SHEET.lead);
             }

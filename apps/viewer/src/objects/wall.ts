@@ -58,6 +58,47 @@ export function loadingStep(state?: PieceState): number {
 /** Whether a board is waiting on its first report: the office says so in its state. */
 export const isLoading = (state?: PieceState): boolean => state?.loading !== undefined;
 
+/**
+ * A card of paper taped to a board, a touch crooked, saying what the board
+ * is waiting on over the tally being counted under it (`tally.ts`).
+ */
+function readingCard(
+  k: Iso,
+  x0: number,
+  x1: number,
+  z0: number,
+  z1: number,
+  y: number,
+  words: string,
+  state?: PieceState
+): void {
+  const tilt = 0.02;
+  const card: V3[] = [
+    [x0, y, z0 + tilt],
+    [x1, y, z0 - tilt],
+    [x1, y, z1 - tilt],
+    [x0, y, z1 + tilt],
+  ];
+  k.fill(
+    card.map((p): V3 => [p[0] + 0.02, p[1], p[2] - 0.025]),
+    SHEET.shadow,
+    0.3
+  );
+  k.shape(card, '#fffdf4', INK.hair);
+  const mid = (x0 + x1) / 2;
+  const tape: V3[] = [
+    [mid - 0.16, y + 0.001, z1 - 0.06],
+    [mid + 0.16, y + 0.001, z1 - 0.07],
+    [mid + 0.16, y + 0.001, z1 + 0.05],
+    [mid - 0.16, y + 0.001, z1 + 0.06],
+  ];
+  k.fill(tape, MAT.mustard.l, 0.75);
+  const yy = y + 0.002;
+  marker(k, [mid, z1 - 0.2], yy, words, 0.1, MAT.graphite.d, 'center');
+  const h = Math.min(0.34, z1 - z0 - 0.42);
+  tally(k, mid - h * 0.42, z0 + 0.1, yy, h, loadingStep(state), '#2f5fb0');
+}
+
 /** A sticky note on a board, a little crooked, with two scribbled lines on it. */
 function sticky(
   k: Iso,
@@ -174,10 +215,10 @@ export const whiteboard: OfficeObject = {
             blue
           );
           const y2 = yy + 0.002;
-          if (isLoading(state)) {
-            // No sessions yet: the board counts them up by hand, in the middle of the columns.
-            marker(k, [-0.12, top - 0.42], y2, 'reading sessions…', 0.11, SHEET.lead, 'center');
-            tally(k, -0.32, top - 0.95, y2, 0.36, loadingStep(state), blue);
+          const loading = isLoading(state);
+          if (loading) {
+            // No sessions yet: a card taped over the middle columns, where the board counts them up by hand.
+            readingCard(k, -0.62, 0.56, z0 + 0.22, top - 0.18, y2, 'reading sessions…', state);
           }
           // Each stage's newest sessions, as many as fit.
           SESSION_STAGES.forEach((stage, col) => {
@@ -192,7 +233,7 @@ export const whiteboard: OfficeObject = {
               sticky(k, x, z, y2, color, tilt, noteText(notes[j]));
             }
           });
-          if (content.chart) {
+          if (content.chart && !loading) {
             // Sessions a day, the last week, in the idle column's foot: two axes and a line.
             const bx = x0 + 0.12 + CHART_COLUMN * colW + 0.12;
             const w = colW - 0.3;
