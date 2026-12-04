@@ -136,6 +136,7 @@ import {
   themeById,
   useTheme,
 } from './theme';
+import { wrapTitle } from './titleWrap';
 import { UsageBoardState, glanceOf } from './usage';
 import { UsagePanel } from './usagePanel';
 import { Wind } from './wind';
@@ -219,6 +220,11 @@ interface DeskOverlay {
   /** The desk's title, for the breakdown's heading. */
   title: string;
   nameplate: Text;
+  /** The title the nameplate was last wrapped for (null to wrap it again), and its lines. */
+  shownTitle: string | null;
+  titleLines: number;
+  /** Where the nameplate's foot sits on the sheet, for stacking the badge above it. */
+  labelAt: { x: number; y: number };
   badge: Container;
   badgeBg: Graphics;
   badgeText: Text;
@@ -377,6 +383,13 @@ function doorway(piece: RoomPiece): { x: number; y: number } {
 /** Terminal type: tiny, dense, and fast — it should read as output, not as a caption. */
 const SCREEN_FONT = 4.5;
 const SCREEN_LINE_H = 5.2;
+/**
+ * A desk's title wraps to at most two lines this wide (sheet points): about
+ * the desk's own width, so a long name stays over its own monitor rather than
+ * running across the next one's.
+ */
+const TITLE_WIDTH = 3 * TILE;
+const TITLE_LINE_H = 17;
 const SCREEN_LINES = 12;
 /** How fast the terminal scrolls, in lines per second. Frenzied. */
 const SCREEN_LINES_PER_SEC = 9;
@@ -512,7 +525,7 @@ function badgeFor(phase: DeskView['phase']): { text: string; color: number } | n
 /** The desk's title: the session name, or a short form of the bus id. */
 function deskTitle(desk: DeskView): string {
   if (desk.name) {
-    return desk.name.length > 26 ? `${desk.name.slice(0, 25)}…` : desk.name;
+    return desk.name;
   }
   // A lone recording (a story, a replayed file) has no bus worth naming.
   return desk.bus === DEFAULT_BUS ? '' : desk.bus.replace(/^auto-/, '').slice(0, 12);
@@ -1153,7 +1166,13 @@ export class CartoonRenderer {
     // The sheet's lettering is baked in, so give the faces a moment to land.
     await Promise.race([fontsReady(), new Promise((resolve) => setTimeout(resolve, 1500))]);
     // Ink measured before the faces landed was measured in the fallback.
-    void fontsReady().then(() => inkAscents.clear());
+    void fontsReady().then(() => {
+      inkAscents.clear();
+      // Titles wrapped by the fallback's widths wrap again in the face.
+      for (const desk of this.desks) {
+        desk.shownTitle = null;
+      }
+    });
 
     // The sheet sits on the page with a soft drop shadow, like a print; a
     // page that is all office has no page round it, only more paper.
@@ -3156,7 +3175,10 @@ export class CartoonRenderer {
     screen.addChild(glass, screenMask);
 
     // The labels float over the monitor, upright, in the sheet's hand.
-    const nameplate = new Text({ text: '', style: hand(16, INK, '700') });
+    const nameplate = new Text({
+      text: '',
+      style: { ...hand(16, INK, '700'), align: 'center', lineHeight: TITLE_LINE_H },
+    });
     letterFor(nameplate, INK);
     nameplate.anchor.set(0.5, 1);
     // A desk's name opens its session, with the play bar to replay it.
@@ -3188,6 +3210,9 @@ export class CartoonRenderer {
       shownFill: -1,
       title: '',
       nameplate,
+      shownTitle: null,
+      titleLines: 1,
+      labelAt: { x: 0, y: 0 },
       badge,
       badgeBg,
       badgeText,
@@ -3238,8 +3263,9 @@ export class CartoonRenderer {
     overlay.screenText.resolution = resolution * 2;
 
     const [lx, ly] = sheetPoint([ax, ay - 0.2, 2.1], yaw);
+    overlay.labelAt = { x: lx, y: ly };
     overlay.nameplate.position.set(lx, ly - 6);
-    overlay.badge.position.set(lx, ly - 36);
+    this.placeBadge(overlay);
     const [rx, ry] = sheetPoint([ax + s.x1, ay + s.y, s.z1], yaw);
     const [qx, qy] = sheetPoint([ax + s.x0, ay + s.y, s.z1], yaw);
     // The +N tag sits at whichever top corner of the monitor is on the right.
@@ -3348,6 +3374,29 @@ export class CartoonRenderer {
     }
   }
 
+  /** The badge ("waiting on you") just above the title, however many lines it took. */
+  private placeBadge(overlay: DeskOverlay): void {
+    const { x, y } = overlay.labelAt;
+    overlay.badge.position.set(x, y - 36 - (overlay.titleLines - 1) * TITLE_LINE_H);
+  }
+
+  /** Letter a desk's title over its monitor, wrapped to two lines at most. */
+  private letterTitle(overlay: DeskOverlay, title: string): void {
+    if (title === overlay.shownTitle) {
+      return;
+    }
+    overlay.shownTitle = title;
+    const style = overlay.nameplate.style;
+    const lines = wrapTitle(
+      title,
+      TITLE_WIDTH,
+      (line) => CanvasTextMetrics.measureText(line, style).width
+    );
+    overlay.nameplate.text = lines.join('\n');
+    overlay.titleLines = Math.max(1, lines.length);
+    this.placeBadge(overlay);
+  }
+
   private updateDesk(overlay: DeskOverlay, desk: DeskView | undefined, at: number): void {
     if (!desk) {
       if (overlay.shownScreen !== null) {
@@ -3356,6 +3405,7 @@ export class CartoonRenderer {
         this.paintScreen(overlay, 'off');
       }
       overlay.nameplate.visible = false;
+      overlay.shownTitle = null;
       overlay.badge.visible = false;
       overlay.tag.visible = false;
       overlay.shownBadge = '';
@@ -3367,7 +3417,7 @@ export class CartoonRenderer {
 
     overlay.nameplate.visible = true;
     overlay.title = desk.name ?? deskTitle(desk);
-    overlay.nameplate.text = deskTitle(desk);
+    this.letterTitle(overlay, deskTitle(desk));
     overlay.bus = desk.bus;
 
     // The screen: a terminal scrolling the command while one runs. An empty
