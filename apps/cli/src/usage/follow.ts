@@ -13,12 +13,29 @@ import { open, stat } from 'node:fs/promises';
 /** Read this much of a file at a time. */
 const CHUNK = 4 * 1024 * 1024;
 const EMPTY = Buffer.alloc(0);
+/** How many bytes before a kept place are kept with it, to tell the file is still the one read. */
+const TAIL = 64;
 
 interface Followed {
   /** Bytes read so far. */
   offset: number;
   /** A line not yet ended, as bytes: it may end mid-character. */
   rest: Buffer;
+  /** The last bytes of the lines read whole (up to `TAIL` of them). */
+  tail: Buffer;
+  /** Picked up from a kept place: check `tail` is still there before reading on. */
+  verify?: boolean;
+}
+
+/**
+ * How far a file was read, kept across restarts: the end of its last whole
+ * line, and the bytes just before it (base64), so a file rewritten since is
+ * told apart from one only appended to.
+ */
+export interface FollowedPlace {
+  path: string;
+  offset: number;
+  tail: string;
 }
 
 export class JsonlFollower {
@@ -29,11 +46,39 @@ export class JsonlFollower {
     return this.files.has(path);
   }
 
+  /** Every file's place, up to its last whole line. */
+  places(): FollowedPlace[] {
+    return [...this.files].map(([path, f]) => ({
+      path,
+      offset: f.offset - f.rest.length,
+      tail: f.tail.toString('base64'),
+    }));
+  }
+
+  /** Every byte read so far, of whole lines: it grows whenever anything new is read. */
+  get read(): number {
+    let total = 0;
+    for (const f of this.files.values()) {
+      total += f.offset - f.rest.length;
+    }
+    return total;
+  }
+
+  /** Carry on from places kept before; a file whose kept tail is gone is read again from the start. */
+  restore(places: readonly FollowedPlace[]): void {
+    for (const place of places) {
+      if (Number.isInteger(place.offset) && place.offset > 0) {
+        const tail = Buffer.from(place.tail, 'base64');
+        this.files.set(place.path, { offset: place.offset, rest: EMPTY, tail, verify: true });
+      }
+    }
+  }
+
   /** Hand every complete line appended to `path` since the last call to `onLine`. Never throws. */
   async follow(path: string, onLine: (line: string) => void): Promise<void> {
     let followed = this.files.get(path);
     if (!followed) {
-      followed = { offset: 0, rest: EMPTY };
+      followed = { offset: 0, rest: EMPTY, tail: EMPTY };
       this.files.set(path, followed);
     }
     let size: number;
@@ -43,10 +88,9 @@ export class JsonlFollower {
       return;
     }
     if (size < followed.offset) {
-      followed.offset = 0;
-      followed.rest = EMPTY;
+      reset(followed);
     }
-    if (size === followed.offset) {
+    if (size === followed.offset && !followed.verify) {
       return;
     }
     let handle;
@@ -56,6 +100,18 @@ export class JsonlFollower {
       return;
     }
     try {
+      if (followed.verify) {
+        followed.verify = false;
+        const want = followed.tail;
+        const got = Buffer.alloc(want.length);
+        const at = followed.offset - want.length;
+        const { bytesRead } =
+          at >= 0 ? await handle.read(got, 0, want.length, at) : { bytesRead: -1 };
+        if (bytesRead !== want.length || !got.equals(want)) {
+          // Not the file that was read: rewritten since. Read it all again.
+          reset(followed);
+        }
+      }
       const buf = Buffer.alloc(Math.min(CHUNK, size - followed.offset));
       while (followed.offset < size) {
         const { bytesRead } = await handle.read(buf, 0, buf.length, followed.offset);
@@ -68,6 +124,11 @@ export class JsonlFollower {
         // Copied, not sliced: the read buffer is reused for the next chunk.
         followed.rest = Buffer.from(bytes.subarray(end + 1));
         if (end >= 0) {
+          const whole =
+            end + 1 >= TAIL
+              ? bytes.subarray(end + 1 - TAIL, end + 1)
+              : Buffer.concat([followed.tail, bytes.subarray(0, end + 1)]);
+          followed.tail = Buffer.from(whole.subarray(Math.max(0, whole.length - TAIL)));
           for (const line of bytes.toString('utf8', 0, end).split('\n')) {
             onLine(line);
           }
@@ -79,4 +140,10 @@ export class JsonlFollower {
       await handle.close();
     }
   }
+}
+
+function reset(followed: Followed): void {
+  followed.offset = 0;
+  followed.rest = EMPTY;
+  followed.tail = EMPTY;
 }
