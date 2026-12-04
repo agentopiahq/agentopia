@@ -308,7 +308,10 @@ moved by core's `human.ts`. Most of the time you sit on a sofa or in a chair; no
 then on the floor against the window wall, hugging your knees, or on your feet on open
 floor, swaying at ease with your arms swinging loose (`act: 'sway'`, which idle avatars
 do too, as the `unwind` activity). When a prompt lands
-(`turn.user`) the human says it (the prompt goes up in a bubble, a finger pointing) and
+(`turn.user`) the human says it (the prompt goes up in a bubble, a finger pointing: its
+words, that is, since a prompt can arrive in a host's markup, such as a project's `<wake>`
+or a coordinator's `<relay>`, which the emitter and core's `readablePrompt` unwrap, naming
+the message instead when it holds no one's words) and
 the session's lead gets to work; an `approval.request` walks the lead over to wherever
 the human is sitting (the `human` station) to ask for exactly what it wants ("may I run
 “yarn test”?", from the call's tool and detail: `askFor` in `choreography/default.ts`),

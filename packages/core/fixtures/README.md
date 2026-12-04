@@ -101,3 +101,11 @@ first tool call. What ends it is its `SubagentHandback` call (the tool a subagen
 hand its report to the lead, the last thing it does): the adapter reads the hand-back's
 `PostToolUse` as `worker.stop`, so the helper walks out instead of staying at its lead's
 desk for the rest of the session.
+
+## Prompt cases
+
+`prompts.json` is not a bus file: it lists prompts as Claude Code's hosts deliver them
+(a project's `<wake>`, a coordinator's `<relay>`, a `<task-notification>`, and ones an older
+emitter clipped mid-tag) beside the words the office should show for each. Core's
+`readablePrompt` and the hook emitter's copy of it both run every case
+(`src/__tests__/claudePrompt.test.ts` and the CLI's `emit.test.ts`), so the copies agree.
