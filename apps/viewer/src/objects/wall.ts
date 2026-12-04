@@ -1,4 +1,18 @@
-import { COLUMN_HEADS, DEFAULT_BOARD, INK_H, INK_W, normalizeBoard, shownNotes } from '../board';
+import { SESSION_STAGES, SessionBoardReport } from '@agentopia/core';
+
+import {
+  CHART_COLUMN,
+  COLUMN_HEADS,
+  DEFAULT_BOARD,
+  INK_H,
+  INK_W,
+  STAGE_COLOURS,
+  chartPoints,
+  normalizeBoard,
+  noteText,
+  sampleSessionBoard,
+  shownNotes,
+} from '../board';
 import { FONT, INK, Iso, Paint, V3, ellipse, lift, plane, roundRect } from '../kit/iso';
 import { ACCENT, MAT, PAL, SHEET, mix } from '../kit/palette';
 import { NOON, Sky } from '../sky';
@@ -38,7 +52,6 @@ function sticky(
   y: number,
   color: string,
   tilt: number,
-  done = false,
   text = 'a note here'
 ): void {
   const w = 0.13;
@@ -63,14 +76,15 @@ function sticky(
       k.line([pt(-0.09, -0.03), pt(-0.09 + second, -0.03)], 0.8, false, MAT.graphite.m);
     }
   }
-  if (done) {
-    k.line([pt(0.02, -0.08), pt(0.05, -0.1), pt(0.11, -0.03)], 1.4, false, '#2f8a4a');
-  }
 }
+
+/** When the authored board is dated from: its notes only ever show their order, never their age. */
+const SAMPLE_AT = 1_800_000_000_000;
 
 export const whiteboard: OfficeObject = {
   name: 'Whiteboard',
-  blurb: 'The big sprint board: to do, doing, review, done, and a burndown.',
+  blurb:
+    'The session board: every session by stage (working, asking, idle, ended, archived), and a week of them.',
   bounds: box3([-1.85, 0, 0.75], [1.85, 0.22, 2.55]),
   footprint: box3([-1.8, 0, 0.8], [1.8, 0.16, 2.5]),
 
@@ -90,6 +104,9 @@ export const whiteboard: OfficeObject = {
 
   draw(k, state) {
     const content = state?.board ? normalizeBoard(state.board) : DEFAULT_BOARD;
+    // Told nothing (the stories, the object library): an authored afternoon.
+    const sessions =
+      (state?.sessions as SessionBoardReport | undefined) ?? sampleSessionBoard(SAMPLE_AT);
     const ink = state?.inkImage as CanvasImageSource | undefined;
     const x0 = -1.75;
     const x1 = 1.75;
@@ -127,7 +144,11 @@ export const whiteboard: OfficeObject = {
                 blue
               );
             }
-            marker(k, [cx0 + colW / 2, top - 0.02], yy, head, 0.1, MAT.graphite.d, 'center');
+            const total = sessions.counts[SESSION_STAGES[i]];
+            const label = total > 0 ? `${head} · ${total}` : head;
+            // As big as the column's width lets the longest heading be.
+            const size = Math.min(0.1, (colW - 0.08) / (label.length * 0.62));
+            marker(k, [cx0 + colW / 2, top - 0.02], yy, label, size, MAT.graphite.d, 'center');
           });
           k.line(
             [
@@ -139,19 +160,23 @@ export const whiteboard: OfficeObject = {
             blue
           );
           const y2 = yy + 0.002;
-          // Notes in every column, as many as fit; done ones ticked.
-          content.columns.forEach((notes, col) => {
+          // Each stage's newest sessions, as many as fit.
+          SESSION_STAGES.forEach((stage, col) => {
             const cx = x0 + 0.12 + col * colW + colW / 2;
-            for (let j = 0; j < shownNotes(content, col); j++) {
-              const x = cx + (j % 2 === 0 ? -0.18 : 0.18);
+            const notes = sessions.stages[stage];
+            for (let j = 0; j < shownNotes(content, sessions, col); j++) {
+              const spread = Math.min(0.18, colW * 0.25);
+              const x = cx + (j % 2 === 0 ? -spread : spread);
               const z = top - 0.32 - Math.floor(j / 2) * 0.33;
               const tilt = ((col * 7 + j * 3) % 5) * 0.025 - 0.05;
-              sticky(k, x, z, y2, notes[j].color, tilt, col === 3, notes[j].text);
+              const color = STAGE_COLOURS[stage];
+              sticky(k, x, z, y2, color, tilt, noteText(notes[j]));
             }
           });
           if (content.chart) {
-            // A burndown in the review column's foot: two axes and a falling line.
-            const bx = x0 + 0.12 + 2 * colW + 0.12;
+            // Sessions a day, the last week, in the idle column's foot: two axes and a line.
+            const bx = x0 + 0.12 + CHART_COLUMN * colW + 0.12;
+            const w = colW - 0.3;
             k.line(
               [
                 [bx, yy, z0 + 0.55],
@@ -163,13 +188,11 @@ export const whiteboard: OfficeObject = {
               MAT.graphite.d
             );
             k.line(
-              [
-                [bx + 0.02, yy, z0 + 0.5],
-                [bx + 0.2, yy, z0 + 0.45],
-                [bx + 0.36, yy, z0 + 0.36],
-                [bx + 0.52, yy, z0 + 0.33],
-                [bx + colW - 0.28, yy, z0 + 0.24],
-              ],
+              chartPoints(sessions.days).map(([u, v]): V3 => [
+                bx + 0.03 + u * w,
+                yy,
+                z0 + 0.23 + v * 0.28,
+              ]),
               1.2,
               false,
               MAT.tomato.d
@@ -193,14 +216,14 @@ export const whiteboard: OfficeObject = {
 };
 
 /**
- * The big sprint board, freestanding: the same board on a mobile stand — two
+ * The session board, freestanding: the same board on a mobile stand — two
  * aluminium uprights on wheeled feet — so it can stand out on the floor by
  * the desks, away from the windows, and be rolled wherever the team gathers.
  * Local frame: the origin is on the floor under the board's middle.
  */
 export const mobileBoard: OfficeObject = {
   name: 'Mobile whiteboard',
-  blurb: 'The big sprint board on a wheeled stand, out on the floor by the desks.',
+  blurb: 'The session board on a wheeled stand, out on the floor by the desks.',
   bounds: box3([-1.95, -0.5, 0], [1.95, 0.5, 2.6]),
   footprint: box3([-1.9, -0.42, 0], [1.9, 0.45, 2.5]),
 

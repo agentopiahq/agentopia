@@ -1,23 +1,29 @@
+import { SESSION_STAGES, SessionBoardReport, emptySessionBoard } from '@agentopia/core';
+
 import {
   BoardContent,
-  COLUMN_HEADS,
+  CHART_COLUMN,
   DEFAULT_BOARD,
   INK_H,
   INK_W,
-  addNote,
-  editNote,
-  moveNote,
-  removeNote,
-  wipeBoard,
+  STAGE_BLURBS,
+  STAGE_COLOURS,
+  STAGE_HEADS,
+  ago,
+  chartPoints,
+  noteText,
 } from './board';
 import { FONT } from './kit/iso';
 import { MAT, SHEET } from './kit/palette';
 
 /**
- * The sprint board, up close. A click on the board in the office opens it
- * here, big enough to read and work on: edit the title and every sticky
- * note, add and tear off notes, drag them between columns, draw on it with
- * the tray's three markers, rub marker out with the eraser, or wipe it all.
+ * The session board, up close. A click on the board in the office opens it
+ * here, big enough to read: every session on a sticky note in its stage's
+ * column, newest first, with how long ago it last did anything. The notes are
+ * the sessions themselves, so they move on their own as the office's report
+ * comes in (`setSessions`) and cannot be edited; the rest is yours: edit the
+ * title and the aside, draw on it with the tray's three markers, rub marker
+ * out with the eraser or clear it all, rub out the chart, or reset the lot.
  *
  * The board is laid out at the same proportions as the one in the room, so
  * marker drawn here lands in the same place there. Every change is handed to
@@ -37,6 +43,9 @@ const INK_DENSITY = 2;
 /** The board's layout: the header band, and the column area under it. */
 const HEAD_H = 81;
 const MARGIN = 17;
+/** The chart of sessions a day: its height on the board, and a day. */
+const CHART_H = 112;
+const DAY_MS = 86_400_000;
 
 export interface BoardEditorOptions {
   onChange: (board: BoardContent, ink: HTMLCanvasElement | null) => void;
@@ -69,13 +78,15 @@ export class BoardEditor {
   private readonly board: HTMLDivElement;
   private readonly ink: HTMLCanvasElement;
   private readonly columns: HTMLDivElement[] = [];
+  private readonly heads: HTMLDivElement[] = [];
   private readonly title: HTMLDivElement;
   private readonly tag: HTMLDivElement;
   private readonly chart: HTMLDivElement;
+  private readonly chartW: number;
   private readonly tools = new Map<Tool, HTMLButtonElement>();
   private content: BoardContent = DEFAULT_BOARD;
+  private sessions: SessionBoardReport = emptySessionBoard(0);
   private tool: Tool = 'notes';
-  private dragging: { column: number; index: number } | null = null;
   private inkDirty = false;
   private readonly onKey = (e: KeyboardEvent): void => {
     if (e.key === 'Escape') {
@@ -131,8 +142,8 @@ export class BoardEditor {
     });
     this.board.append(this.title, this.tag);
 
-    // The ruled columns.
-    const colW = (INK_W - MARGIN * 2) / COLUMN_HEADS.length;
+    // The ruled columns, one a stage.
+    const colW = (INK_W - MARGIN * 2) / SESSION_STAGES.length;
     const rule = document.createElement('div');
     css(
       rule,
@@ -140,7 +151,7 @@ export class BoardEditor {
         `border-top:2px solid ${MARKERS.blue};`
     );
     this.board.appendChild(rule);
-    COLUMN_HEADS.forEach((head, c) => {
+    SESSION_STAGES.forEach((stage, c) => {
       const col = document.createElement('div');
       css(
         col,
@@ -149,7 +160,7 @@ export class BoardEditor {
           (c > 0 ? `border-left:2px solid ${MARKERS.blue};` : '')
       );
       const label = document.createElement('div');
-      label.textContent = head;
+      label.title = STAGE_BLURBS[stage];
       css(label, `font:700 17px/1.4 ${FONT.hand};color:${MAT.graphite.d};letter-spacing:1px;`);
       const notes = document.createElement('div');
       css(
@@ -157,49 +168,25 @@ export class BoardEditor {
         'flex:1;width:100%;display:grid;grid-template-columns:1fr 1fr;align-content:start;' +
           'justify-items:center;gap:8px 4px;padding:4px 8px;overflow-y:auto;'
       );
-      notes.addEventListener('dragover', (e) => {
-        if (this.dragging) {
-          e.preventDefault();
-        }
-      });
-      notes.addEventListener('drop', (e) => {
-        e.preventDefault();
-        this.dropAt(c, notes, e);
-      });
-      const add = document.createElement('button');
-      add.type = 'button';
-      add.textContent = '+ note';
-      add.title = `Add a note to ${head.toLowerCase()}`;
-      css(
-        add,
-        `margin-top:4px;border:1.5px dashed ${SHEET.lead};border-radius:8px;background:transparent;` +
-          `color:${SHEET.lead};font:700 15px/1 ${FONT.hand};padding:4px 10px;cursor:pointer;`
-      );
-      add.addEventListener('click', () => {
-        this.content = addNote(this.content, c);
-        this.changed();
-        this.renderNotes();
-        // Straight into typing on the new note.
-        const last =
-          this.columns[c].lastElementChild?.querySelector<HTMLElement>('[contenteditable]');
-        last?.focus();
-      });
-      col.append(label, notes, add);
+      col.append(label, notes);
       this.board.appendChild(col);
       this.columns.push(notes);
+      this.heads.push(label);
     });
 
-    // The burndown, where the room's board has it, and a tab to rub it out.
+    // The chart of sessions a day, where the room's board has it, and a tab to rub it out.
     this.chart = document.createElement('div');
-    const cx = MARGIN + 2 * colW + 18;
-    css(this.chart, `position:absolute;left:${cx}px;bottom:30px;width:${colW - 36}px;height:84px;`);
-    this.chart.innerHTML =
-      `<svg viewBox="0 0 100 50" width="100%" height="100%" preserveAspectRatio="none" aria-label="Burndown chart">` +
-      `<polyline points="2,2 2,48 98,48" fill="none" stroke="${MAT.graphite.d}" stroke-width="1.6"/>` +
-      `<polyline points="5,6 25,14 45,30 65,34 95,44" fill="none" stroke="${MAT.tomato.d}" stroke-width="2.2"/></svg>`;
-    const rub = button('×', 'Rub out the burndown', () => {
+    const cx = MARGIN + CHART_COLUMN * colW + 18;
+    this.chartW = colW - 36;
+    css(
+      this.chart,
+      `position:absolute;left:${cx}px;bottom:16px;width:${this.chartW}px;height:${CHART_H}px;` +
+        `background:#fbfcfa;`
+    );
+    const rub = button('×', 'Rub out the chart', () => {
       this.content = { ...this.content, chart: false };
       this.changed();
+      this.renderNotes();
       this.renderChart();
     });
     css(
@@ -229,18 +216,19 @@ export class BoardEditor {
       return b;
     };
     tray.append(
-      tool('notes', '✎ notes', 'Edit and move the notes'),
+      tool('notes', '↖ pointer', 'Put the marker down: click the title or the aside to edit it'),
       tool('blue', '● blue', 'Draw in blue marker', MARKERS.blue),
       tool('red', '● red', 'Draw in red marker', MARKERS.red),
       tool('green', '● green', 'Draw in green marker', MARKERS.green),
       tool('eraser', '▭ eraser', 'Rub out marker'),
-      button('wipe marker', 'Rub out every marker stroke', () => {
+      button('clear drawing', 'Rub out everything drawn in marker', () => {
         this.clearInk();
         this.content = { ...this.content, ink: null };
         this.changed();
       }),
-      button('wipe board', 'Wipe the whole board clean', () => this.load(wipeBoard())),
-      button('sprint 14', 'Put the board back as it was', () => this.load(DEFAULT_BOARD)),
+      button('reset', 'Put the title, aside and chart back, and clear the drawing', () =>
+        this.load(DEFAULT_BOARD)
+      ),
       button('done', 'Close the board', () => this.close())
     );
     this.frame.append(rim, tray);
@@ -252,8 +240,9 @@ export class BoardEditor {
     return this.overlay.style.display !== 'none';
   }
 
-  open(content: BoardContent): void {
+  open(content: BoardContent, sessions: SessionBoardReport): void {
     this.overlay.style.display = 'flex';
+    this.sessions = sessions;
     this.load(content, false);
     this.setTool('notes');
     this.fit();
@@ -270,6 +259,15 @@ export class BoardEditor {
     window.removeEventListener('keydown', this.onKey);
     window.removeEventListener('resize', this.onResize);
     this.options.onClose();
+  }
+
+  /** The sessions moved: their notes follow, wherever the board is open. */
+  setSessions(sessions: SessionBoardReport): void {
+    this.sessions = sessions;
+    if (this.isOpen) {
+      this.renderNotes();
+      this.renderChart();
+    }
   }
 
   /** Show a board; `announce` hands it to the office too (a wipe, a reset). */
@@ -321,9 +319,20 @@ export class BoardEditor {
     el.spellcheck = false;
     css(
       el,
-      `position:absolute;top:14px;${align}:${MARGIN + 6}px;max-width:45%;min-width:40px;` +
-        `font:700 ${size}px/1.2 ${FONT.hand};color:${color};outline:none;white-space:nowrap;overflow:hidden;`
+      `position:absolute;top:14px;${align}:${MARGIN + 6}px;max-width:45%;min-width:40px;min-height:1.2em;` +
+        `font:700 ${size}px/1.2 ${FONT.hand};color:${color};outline:none;white-space:nowrap;overflow:hidden;` +
+        `cursor:text;border-radius:4px;`
     );
+    el.title = `Click to edit the ${label.toLowerCase()}`;
+    // Outlined under the pointer and while typing, so it reads as something to click and type in.
+    const ring = (on: boolean): void => {
+      el.style.outline =
+        on || document.activeElement === el ? `1.5px dashed ${SHEET.lead}` : 'none';
+    };
+    el.addEventListener('mouseenter', () => ring(true));
+    el.addEventListener('mouseleave', () => ring(false));
+    el.addEventListener('focus', () => ring(true));
+    el.addEventListener('blur', () => ring(false));
     el.addEventListener('input', () => onInput(el.textContent ?? ''));
     el.addEventListener('keydown', (e) => {
       if (e.key === 'Enter') {
@@ -335,84 +344,117 @@ export class BoardEditor {
   }
 
   private renderNotes(): void {
-    this.content.columns.forEach((notes, c) => {
-      const box = this.columns[c];
-      box.replaceChildren(
-        ...notes.map((n, i) => {
-          const card = document.createElement('div');
-          const tilt = (((c * 7 + i * 3) % 5) - 2) * 1.2;
-          css(
-            card,
-            `position:relative;width:96px;height:72px;background:${n.color};` +
-              `box-shadow:1px 3px 4px rgba(31,29,26,0.25);transform:rotate(${tilt}deg);` +
-              'display:flex;flex-direction:column;'
-          );
-          // The gummed strip along the top: what you grab to move it.
-          const strip = document.createElement('div');
-          strip.draggable = true;
-          strip.title = 'Drag to move';
-          css(strip, 'height:12px;cursor:grab;background:rgba(0,0,0,0.07);flex:none;');
-          strip.addEventListener('dragstart', (e) => {
-            this.dragging = { column: c, index: i };
-            e.dataTransfer?.setData('text/plain', n.text);
-            e.dataTransfer?.setDragImage(card, 48, 6);
-          });
-          strip.addEventListener('dragend', () => {
-            this.dragging = null;
-          });
-          const text = document.createElement('div');
-          text.contentEditable = 'plaintext-only';
-          text.spellcheck = false;
-          text.textContent = n.text;
-          text.setAttribute('aria-label', `Note in ${COLUMN_HEADS[c].toLowerCase()}`);
-          css(
-            text,
-            `flex:1;padding:2px 6px;font:700 15px/1.05 ${FONT.hand};color:${MAT.graphite.d};` +
-              'outline:none;overflow:hidden;word-break:break-word;' +
-              (c === 3 ? 'text-decoration:line-through;text-decoration-color:#2f8a4a;' : '')
-          );
-          text.addEventListener('input', () => {
-            this.content = editNote(this.content, c, i, text.textContent ?? '');
-            this.changed();
-          });
-          const tear = document.createElement('button');
-          tear.type = 'button';
-          tear.textContent = '×';
-          tear.title = 'Tear this note off';
-          css(
-            tear,
-            'position:absolute;right:1px;top:-1px;border:none;background:transparent;cursor:pointer;' +
-              `font:700 15px/1 ${FONT.hand};color:${MAT.graphite.d};padding:0 3px;`
-          );
-          tear.addEventListener('click', () => {
-            this.content = removeNote(this.content, c, i);
-            this.changed();
-            this.renderNotes();
-          });
-          card.append(strip, text, tear);
-          card.dataset.index = String(i);
-          return card;
-        })
-      );
+    const now = this.sessions.at;
+    SESSION_STAGES.forEach((stage, c) => {
+      const cards = this.sessions.stages[stage];
+      const total = this.sessions.counts[stage];
+      this.heads[c].textContent =
+        total > 0 ? `${STAGE_HEADS[stage]} · ${total}` : STAGE_HEADS[stage];
+      const notes = cards.map((card, i) => {
+        const note = document.createElement('div');
+        const tilt = (((c * 7 + i * 3) % 5) - 2) * 1.2;
+        note.title = `${noteText(card)}\n${STAGE_BLURBS[stage]}, ${ago(now - card.at)}`;
+        note.dataset.bus = card.bus;
+        css(
+          note,
+          `position:relative;width:84px;height:70px;background:${STAGE_COLOURS[stage]};` +
+            `box-shadow:1px 3px 4px rgba(31,29,26,0.25);transform:rotate(${tilt}deg);` +
+            'display:flex;flex-direction:column;'
+        );
+        const strip = document.createElement('div');
+        css(strip, 'height:8px;background:rgba(0,0,0,0.07);flex:none;');
+        const text = document.createElement('div');
+        // Cut to what three lines hold, so no clipped fourth line peeks out under them.
+        const words = noteText(card);
+        text.textContent = words.length > 34 ? `${words.slice(0, 32).trimEnd()}…` : words;
+        css(
+          text,
+          `flex:none;max-height:3.6em;margin:2px 6px 0;font:700 13px/1.2 ${FONT.hand};` +
+            `color:${card.name ? MAT.graphite.d : SHEET.lead};overflow:hidden;word-break:break-word;`
+        );
+        const when = document.createElement('div');
+        when.textContent = ago(now - card.at);
+        css(
+          when,
+          `flex:none;margin-top:auto;padding:0 6px 3px;text-align:right;` +
+            `font:700 11px/1 ${FONT.hand};color:${SHEET.lead};`
+        );
+        note.append(strip, text, when);
+        return note;
+      });
+      const more = total - cards.length;
+      if (more > 0) {
+        const tail = document.createElement('div');
+        tail.textContent = `+${more} more`;
+        css(
+          tail,
+          `grid-column:1 / -1;font:700 15px/1.4 ${FONT.hand};color:${SHEET.lead};padding-bottom:4px;`
+        );
+        notes.push(tail);
+      }
+      this.columns[c].replaceChildren(...notes);
+      // Under the chart, the idle column's notes stop short of it.
+      this.columns[c].style.marginBottom =
+        c === CHART_COLUMN && this.content.chart ? `${CHART_H + 28}px` : '0';
     });
   }
 
   private renderChart(): void {
     this.chart.style.display = this.content.chart ? 'block' : 'none';
-  }
-
-  /** Drop the dragged note into column `c`, before whichever note it landed on. */
-  private dropAt(c: number, box: HTMLDivElement, e: DragEvent): void {
-    if (!this.dragging) {
-      return;
+    const days = this.sessions.days;
+    const w = this.chartW;
+    // The plot: a count over each day's dot, the week along the foot.
+    const left = 8;
+    const right = w - 8;
+    const top = 34;
+    const foot = CHART_H - 22;
+    const pts = chartPoints(days).map(([u, v], i): [number, number, number] => [
+      left + 6 + u * (right - left - 12),
+      foot - 4 - v * (foot - top - 4),
+      days[i] ?? 0,
+    ]);
+    const font = `font-family:${FONT.hand.replace(/"/g, "'")};font-weight:700`;
+    const label = (
+      x: number,
+      y: number,
+      text: string,
+      anchor: string,
+      size: number,
+      fill: string
+    ) =>
+      `<text x="${x.toFixed(1)}" y="${y.toFixed(1)}" text-anchor="${anchor}" font-size="${size}" ` +
+      `fill="${fill}" style="${font}">${text}</text>`;
+    const day = (i: number): string =>
+      new Date(this.sessions.at - (days.length - 1 - i) * DAY_MS).toLocaleDateString(undefined, {
+        weekday: 'short',
+        month: 'short',
+        day: 'numeric',
+      });
+    const svg =
+      `<svg width="${w}" height="${CHART_H}" viewBox="0 0 ${w} ${CHART_H}" role="img" ` +
+      `aria-label="Sessions started each day, the last ${days.length} days">` +
+      label(left, 12, 'sessions started a day', 'start', 12, MAT.tomato.d) +
+      `<polyline points="${left},${top - 6} ${left},${foot} ${right},${foot}" fill="none" ` +
+      `stroke="${MAT.graphite.d}" stroke-width="1.6"/>` +
+      `<polyline points="${pts.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(' ')}" ` +
+      `fill="none" stroke="${MAT.tomato.d}" stroke-width="2.2"/>` +
+      pts
+        .map(
+          ([x, y, n], i) =>
+            `<g><title>${day(i)}: ${n} session${n === 1 ? '' : 's'}</title>` +
+            `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="2.6" fill="${MAT.tomato.d}"/>` +
+            label(x, y - 6, String(n), 'middle', 10, MAT.graphite.d) +
+            `</g>`
+        )
+        .join('') +
+      label(left, CHART_H - 4, `${days.length} days ago`, 'start', 10, SHEET.lead) +
+      label(right, CHART_H - 4, 'today', 'end', 10, SHEET.lead) +
+      `</svg>`;
+    const rub = this.chart.querySelector('button');
+    this.chart.innerHTML = svg;
+    if (rub) {
+      this.chart.appendChild(rub);
     }
-    const cards = [...box.children] as HTMLElement[];
-    const hit = cards.find((card) => card.contains(e.target as Node));
-    const index = hit ? Number(hit.dataset.index) : cards.length;
-    this.content = moveNote(this.content, this.dragging, { column: c, index });
-    this.dragging = null;
-    this.changed();
-    this.renderNotes();
   }
 
   private setTool(t: Tool): void {

@@ -10,6 +10,7 @@ import {
 import { mountCredits } from './credits/credits';
 import { HERO_EPOCH, HeroScript } from './heroScript';
 import { mockContextGlance, mockContextReport } from './mockContext';
+import { mockSessionBoard } from './mockSessions';
 import { mockUsageReport } from './mockUsage';
 import { CartoonRenderer, type TitleLink } from './renderer';
 import { mountSettings } from './settings';
@@ -60,6 +61,7 @@ export function mountHero(host: HTMLElement, options: HeroOptions = {}): () => v
 
   let seq = 0;
   let rafId = 0;
+  let boardAt = -Infinity;
   let last = 0;
   let disposed = false;
   let mounted = false;
@@ -88,6 +90,11 @@ export function mountHero(host: HTMLElement, options: HeroOptions = {}): () => v
     renderer.setContext(
       Object.fromEntries(frame.desks.map((desk) => [desk.bus, mockContextGlance(desk.bus)]))
     );
+    // The session board follows the desks, once a second: the desks now over a made-up week.
+    if (now - boardAt >= 1000) {
+      boardAt = now;
+      renderer.setSessionBoard(mockSessionBoard(frame.desks, systemClock.now()));
+    }
     renderer.render(frame);
     rafId = requestAnimationFrame(loop);
   };

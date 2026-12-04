@@ -1,3 +1,6 @@
+import { emptySessionBoard } from '@agentopia/core';
+
+import { sampleSessionBoard, wipeBoard } from '../board';
 import { fontsReady } from '../kit/fonts';
 import { FONT, Facing, Iso } from '../kit/iso';
 import { SHEET } from '../kit/palette';
@@ -115,7 +118,34 @@ export const Catalogue = {
  * doors swung open, the drawers out, the blinds up and down, the screens
  * dark. The office eases between these, and the clock shows any time.
  */
+const BOARD_AT = 1_800_000_000_000;
+/** The authored afternoon with nothing running: every session ended. */
+const quietBoard = (() => {
+  const sample = sampleSessionBoard(BOARD_AT);
+  const live = [...sample.stages.working, ...sample.stages.asking, ...sample.stages.idle];
+  return {
+    ...sample,
+    stages: {
+      working: [],
+      asking: [],
+      idle: [],
+      ended: [...live, ...sample.stages.ended],
+      archived: sample.stages.archived,
+    },
+    counts: {
+      ...sample.counts,
+      working: 0,
+      asking: 0,
+      idle: 0,
+      ended: sample.counts.ended + live.length,
+    },
+  };
+})();
+
 const STATES: Array<[ObjectName, PieceState, string]> = [
+  ['mobileBoard', { sessions: emptySessionBoard(BOARD_AT) }, 'no sessions recorded yet'],
+  ['mobileBoard', { sessions: quietBoard }, 'nobody at work, every session ended'],
+  ['mobileBoard', { board: wipeBoard() }, 'wiped: only the sessions stay'],
   ['door', { open: 0 }, 'shut'],
   ['door', { open: 1 }, 'open (as it starts)'],
   ['glassDoorLeft', { open: 1 }, 'swung in'],

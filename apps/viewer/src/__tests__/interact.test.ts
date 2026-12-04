@@ -42,7 +42,7 @@ describe('interactions', () => {
     ['a filing cabinet', 'cabinet', 'menu'],
     ['a blind', 'windowBlind2', 'menu'],
     ['the projection screen', 'projectionScreen', 'menu'],
-    ['the sprint board', 'mobileBoard', 'board'],
+    ['the session board', 'mobileBoard', 'board'],
   ])('makes %s clickable', (_name, name, kind) => {
     expect(interactionOf(first(name))?.kind).toBe(kind);
   });
