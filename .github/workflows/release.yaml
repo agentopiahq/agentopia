@@ -40,6 +40,9 @@ jobs:
     name: Version or publish
     if: ${{ github.repository == 'agentopiahq/agentopia' && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
+    # npm's trusted publisher for agentopiahq names this environment, so only a
+    # job in it can publish. The environment only allows the main branch.
+    environment: npm
     steps:
       - name: Checkout code
         uses: actions/checkout@v6
@@ -104,7 +107,7 @@ jobs:
           # trusted publishing: with no token configured, Yarn (4.10 and later)
           # trades this job's GitHub OIDC token for a short-lived npm one. npm
           # only grants it to the trusted publisher set on the package's
-          # settings page (this repository and this workflow file, no
+          # settings page (this repository, this workflow file and the npm
           # environment), so no NPM_TOKEN secret is needed. Yarn only tries
           # OIDC with CI set (see env above), and a token set here
           # (YARN_NPM_AUTH_TOKEN) would take precedence over it.
