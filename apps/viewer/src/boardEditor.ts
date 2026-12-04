@@ -44,6 +44,9 @@ const INK_DENSITY = 2;
 /** The board's layout: the header band, and the column area under it. */
 const HEAD_H = 81;
 const MARGIN = 17;
+/** The chart of sessions a day: its height on the board, and a day. */
+const CHART_H = 112;
+const DAY_MS = 86_400_000;
 
 export interface BoardEditorOptions {
   onChange: (board: BoardContent, ink: HTMLCanvasElement | null) => void;
@@ -80,6 +83,7 @@ export class BoardEditor {
   private readonly title: HTMLDivElement;
   private readonly tag: HTMLDivElement;
   private readonly chart: HTMLDivElement;
+  private readonly chartW: number;
   private readonly tools = new Map<Tool, HTMLButtonElement>();
   private content: BoardContent = DEFAULT_BOARD;
   private sessions: SessionBoardReport = emptySessionBoard(0);
@@ -174,9 +178,10 @@ export class BoardEditor {
     // The chart of sessions a day, where the room's board has it, and a tab to rub it out.
     this.chart = document.createElement('div');
     const cx = MARGIN + CHART_COLUMN * colW + 18;
+    this.chartW = colW - 36;
     css(
       this.chart,
-      `position:absolute;left:${cx}px;bottom:30px;width:${colW - 36}px;height:84px;` +
+      `position:absolute;left:${cx}px;bottom:16px;width:${this.chartW}px;height:${CHART_H}px;` +
         `background:#fbfcfa;`
     );
     const rub = button('×', 'Rub out the chart', () => {
@@ -378,28 +383,64 @@ export class BoardEditor {
       }
       this.columns[c].replaceChildren(...notes);
       // Under the chart, the idle column's notes stop short of it.
-      this.columns[c].style.marginBottom = c === CHART_COLUMN && this.content.chart ? '112px' : '0';
+      this.columns[c].style.marginBottom =
+        c === CHART_COLUMN && this.content.chart ? `${CHART_H + 28}px` : '0';
     });
   }
 
   private renderChart(): void {
     this.chart.style.display = this.content.chart ? 'block' : 'none';
-    const line = chartPoints(this.sessions.days)
-      .map(([u, v]) => `${(5 + u * 90).toFixed(1)},${(44 - v * 38).toFixed(1)}`)
-      .join(' ');
+    const days = this.sessions.days;
+    const w = this.chartW;
+    // The plot: a count over each day's dot, the week along the foot.
+    const left = 8;
+    const right = w - 8;
+    const top = 34;
+    const foot = CHART_H - 22;
+    const pts = chartPoints(days).map(([u, v], i): [number, number, number] => [
+      left + 6 + u * (right - left - 12),
+      foot - 4 - v * (foot - top - 4),
+      days[i] ?? 0,
+    ]);
+    const font = `font-family:${FONT.hand.replace(/"/g, "'")};font-weight:700`;
+    const label = (
+      x: number,
+      y: number,
+      text: string,
+      anchor: string,
+      size: number,
+      fill: string
+    ) =>
+      `<text x="${x.toFixed(1)}" y="${y.toFixed(1)}" text-anchor="${anchor}" font-size="${size}" ` +
+      `fill="${fill}" style="${font}">${text}</text>`;
+    const day = (i: number): string =>
+      new Date(this.sessions.at - (days.length - 1 - i) * DAY_MS).toLocaleDateString(undefined, {
+        weekday: 'short',
+        month: 'short',
+        day: 'numeric',
+      });
     const svg =
-      `<svg viewBox="0 0 100 50" width="100%" height="100%" preserveAspectRatio="none" aria-label="Sessions a day, this week">` +
-      `<polyline points="2,2 2,48 98,48" fill="none" stroke="${MAT.graphite.d}" stroke-width="1.6"/>` +
-      `<polyline points="${line}" fill="none" stroke="${MAT.tomato.d}" stroke-width="2.2"/></svg>`;
+      `<svg width="${w}" height="${CHART_H}" viewBox="0 0 ${w} ${CHART_H}" role="img" ` +
+      `aria-label="Sessions started each day, the last ${days.length} days">` +
+      label(left, 12, 'sessions started a day', 'start', 12, MAT.tomato.d) +
+      `<polyline points="${left},${top - 6} ${left},${foot} ${right},${foot}" fill="none" ` +
+      `stroke="${MAT.graphite.d}" stroke-width="1.6"/>` +
+      `<polyline points="${pts.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(' ')}" ` +
+      `fill="none" stroke="${MAT.tomato.d}" stroke-width="2.2"/>` +
+      pts
+        .map(
+          ([x, y, n], i) =>
+            `<g><title>${day(i)}: ${n} session${n === 1 ? '' : 's'}</title>` +
+            `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="2.6" fill="${MAT.tomato.d}"/>` +
+            label(x, y - 6, String(n), 'middle', 10, MAT.graphite.d) +
+            `</g>`
+        )
+        .join('') +
+      label(left, CHART_H - 4, `${days.length} days ago`, 'start', 10, SHEET.lead) +
+      label(right, CHART_H - 4, 'today', 'end', 10, SHEET.lead) +
+      `</svg>`;
     const rub = this.chart.querySelector('button');
     this.chart.innerHTML = svg;
-    const caption = document.createElement('div');
-    caption.textContent = 'sessions a day';
-    css(
-      caption,
-      `position:absolute;left:8px;top:-2px;font:700 12px/1 ${FONT.hand};color:${MAT.tomato.d};`
-    );
-    this.chart.appendChild(caption);
     if (rub) {
       this.chart.appendChild(rub);
     }
