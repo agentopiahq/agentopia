@@ -52,7 +52,6 @@ function sticky(
   y: number,
   color: string,
   tilt: number,
-  done = false,
   text = 'a note here'
 ): void {
   const w = 0.13;
@@ -76,9 +75,6 @@ function sticky(
       const second = Math.min(0.12, (words - 10) * 0.012 + 0.02);
       k.line([pt(-0.09, -0.03), pt(-0.09 + second, -0.03)], 0.8, false, MAT.graphite.m);
     }
-  }
-  if (done) {
-    k.line([pt(0.02, -0.08), pt(0.05, -0.1), pt(0.11, -0.03)], 1.4, false, '#2f8a4a');
   }
 }
 
@@ -164,7 +160,7 @@ export const whiteboard: OfficeObject = {
             blue
           );
           const y2 = yy + 0.002;
-          // Each stage's newest sessions, as many as fit; ended ones ticked.
+          // Each stage's newest sessions, as many as fit.
           SESSION_STAGES.forEach((stage, col) => {
             const cx = x0 + 0.12 + col * colW + colW / 2;
             const notes = sessions.stages[stage];
@@ -174,7 +170,7 @@ export const whiteboard: OfficeObject = {
               const z = top - 0.32 - Math.floor(j / 2) * 0.33;
               const tilt = ((col * 7 + j * 3) % 5) * 0.025 - 0.05;
               const color = STAGE_COLOURS[stage];
-              sticky(k, x, z, y2, color, tilt, stage === 'ended', noteText(notes[j]));
+              sticky(k, x, z, y2, color, tilt, noteText(notes[j]));
             }
           });
           if (content.chart) {

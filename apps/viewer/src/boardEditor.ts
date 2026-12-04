@@ -354,8 +354,7 @@ export class BoardEditor {
         css(
           text,
           `flex:none;max-height:3.6em;margin:2px 6px 0;font:700 13px/1.2 ${FONT.hand};` +
-            `color:${card.name ? MAT.graphite.d : SHEET.lead};overflow:hidden;word-break:break-word;` +
-            (stage === 'ended' ? 'text-decoration:line-through;text-decoration-color:#2f8a4a;' : '')
+            `color:${card.name ? MAT.graphite.d : SHEET.lead};overflow:hidden;word-break:break-word;`
         );
         const when = document.createElement('div');
         when.textContent = ago(now - card.at);
