@@ -1,9 +1,13 @@
+import { emptySessionBoard } from '@agentopia/core';
+
+import { sampleSessionBoard, wipeBoard } from '../board';
 import { fontsReady } from '../kit/fonts';
 import { FONT, Facing, Iso } from '../kit/iso';
 import { SHEET } from '../kit/palette';
 import { OBJECTS, ObjectName, OfficeObject } from '../objects';
 import { drawObject, makeCanvas, measure } from '../objects/bake';
 import { PieceState } from '../objects/types';
+import { activeTheme } from '../theme';
 
 /**
  * The object sheet: every piece of office furniture on its own plate, drawn
@@ -47,12 +51,18 @@ function plate(obj: OfficeObject, args: Args, state?: PieceState, label?: string
     const ctx = canvas.getContext('2d') as CanvasRenderingContext2D;
     ctx.scale(dpr, dpr);
     const k = new Iso(ctx, { unit, origin: [-rect.x, -rect.y], lineScale: args.scale });
-    drawObject(k, obj, place, args.shadow, state);
+    drawObject(k, obj, place, args.shadow, dressed(state));
     host.replaceChildren(canvas, caption(obj, label));
   };
   draw();
   void fontsReady().then(draw);
   return host;
+}
+
+/** A piece's state in the theme picked in the toolbar, as the office tells every piece. */
+function dressed(state?: PieceState): PieceState | undefined {
+  const theme = activeTheme();
+  return theme === 'none' || state?.theme ? state : { ...state, theme };
 }
 
 function caption(obj: OfficeObject, label?: string): HTMLElement {
@@ -108,7 +118,34 @@ export const Catalogue = {
  * doors swung open, the drawers out, the blinds up and down, the screens
  * dark. The office eases between these, and the clock shows any time.
  */
+const BOARD_AT = 1_800_000_000_000;
+/** The authored afternoon with nothing running: every session ended. */
+const quietBoard = (() => {
+  const sample = sampleSessionBoard(BOARD_AT);
+  const live = [...sample.stages.working, ...sample.stages.asking, ...sample.stages.idle];
+  return {
+    ...sample,
+    stages: {
+      working: [],
+      asking: [],
+      idle: [],
+      ended: [...live, ...sample.stages.ended],
+      archived: sample.stages.archived,
+    },
+    counts: {
+      ...sample.counts,
+      working: 0,
+      asking: 0,
+      idle: 0,
+      ended: sample.counts.ended + live.length,
+    },
+  };
+})();
+
 const STATES: Array<[ObjectName, PieceState, string]> = [
+  ['mobileBoard', { sessions: emptySessionBoard(BOARD_AT) }, 'no sessions recorded yet'],
+  ['mobileBoard', { sessions: quietBoard }, 'nobody at work, every session ended'],
+  ['mobileBoard', { board: wipeBoard() }, 'wiped: only the sessions stay'],
   ['door', { open: 0 }, 'shut'],
   ['door', { open: 1 }, 'open (as it starts)'],
   ['glassDoorLeft', { open: 1 }, 'swung in'],
@@ -124,6 +161,8 @@ const STATES: Array<[ObjectName, PieceState, string]> = [
   ['projectionScreen', { up: 1, slides: true }, 'showing slides'],
   ['projectionScreen', { up: 0 }, 'rolled away'],
   ['clock', { minutes: 15 * 60 + 42 }, 'at 3:42'],
+  ['door', { open: 1, theme: 'christmas' }, 'at Christmas, with its wreath'],
+  ['plant', { theme: 'christmas' }, 'at Christmas, a poinsettia'],
   ['deskChair', { tucked: 1 }, 'pulled in under its lead'],
   ['deskChair', { tucked: 1, spin: Math.PI / 2 }, 'pulled in, swivelled to the room'],
 ];
@@ -153,6 +192,7 @@ export const Cabinet = story('cabinet');
 export const CabinetFromBehind = story('cabinet', '-x');
 export const CafeTable = story('cafeTable');
 export const CatTower = story('catTower');
+export const ChristmasTree = story('christmasTree');
 export const Clock = story('clock');
 export const CoffeeTable = story('coffeeTable');
 export const Copier = story('copier');
@@ -178,9 +218,11 @@ export const SideTable = story('sideTable');
 export const SnackCabinet = story('snackCabinet');
 export const Sofa = story('sofa');
 export const StandingTable = story('standingTable');
+export const StringLights = story('lightString');
 export const TaskChair = story('deskChair');
 export const UsageBoard = story('usageBoard');
 export const WaterCooler = story('waterCooler');
 export const Whiteboard = story('whiteboard');
 export const Window = story('window');
 export const WindowWithBlind = story('windowBlind');
+export const Wreath = story('wreath');

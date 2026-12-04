@@ -4,6 +4,8 @@ import type { RigView, Vec } from './character';
 import { SWAY_S, armSwing } from './idlePose';
 import { SEAT_Z } from './objects/chair';
 import { features } from './styles/context';
+import { HUMAN_SWEATER, SANTA_HAT, knitBand, sweaterLine, sweaterShade } from './sweater';
+import { activeTheme } from './theme';
 
 /**
  * The human — you — as a posed rig drawn in canvas 2D, after the project's
@@ -125,6 +127,21 @@ export const HUMAN_COLOURS = {
 } as const satisfies Record<string, Paint | string>;
 
 const C = HUMAN_COLOURS;
+
+/** What the human has on top: the hoodie, or the season's sweater over it. */
+function top(): Paint {
+  if (activeTheme() !== 'christmas') {
+    return C.hoodie;
+  }
+  return {
+    fill: HUMAN_SWEATER.body,
+    shade: sweaterShade(HUMAN_SWEATER),
+    line: sweaterLine(HUMAN_SWEATER),
+  };
+}
+
+/** Whether the human is dressed for Christmas: the sweater, and a Santa hat. */
+const festive = (): boolean => activeTheme() === 'christmas';
 
 // ---- poses -------------------------------------------------------------------
 
@@ -722,19 +739,19 @@ function drawArm(g: Ctx, pose: HumanPose, side: 0 | 1): void {
   const s = shoulderAt(pose, side);
   const h = pose.hands[side];
   drawHand(g, h, s, gripOf(pose, side));
-  shape(g, capsule(s, ARM_R[0], wristOf(h, s), ARM_R[1]), C.hoodie);
+  shape(g, capsule(s, ARM_R[0], wristOf(h, s), ARM_R[1]), top());
 }
 
 /** An upper arm, shoulder to elbow: the first half of a bent arm. */
 function drawUpperArm(g: Ctx, pose: HumanPose, side: 0 | 1): void {
-  shape(g, capsule(shoulderAt(pose, side), ARM_R[0], elbowsOf(pose)[side], ARM_R[0]), C.hoodie);
+  shape(g, capsule(shoulderAt(pose, side), ARM_R[0], elbowsOf(pose)[side], ARM_R[0]), top());
 }
 
 /** A forearm, elbow to wrist, and the hand on the end: the second half of a bent arm. */
 function drawForearm(g: Ctx, pose: HumanPose, side: 0 | 1): void {
   const e = elbowsOf(pose)[side];
   const h = pose.hands[side];
-  shape(g, capsule(e, ARM_R[0], wristOf(h, e), ARM_R[1]), C.hoodie);
+  shape(g, capsule(e, ARM_R[0], wristOf(h, e), ARM_R[1]), top());
   drawHand(g, h, e, gripOf(pose, side));
 }
 
@@ -758,8 +775,32 @@ function drawTorso(g: Ctx, pose: HumanPose, back: boolean): void {
   g.save();
   g.translate(pose.hip.x, pose.hip.y);
   g.rotate(pose.lean);
-  shape(g, torsoPath(len), C.hoodie);
+  shape(g, torsoPath(len), top());
   g.lineCap = 'round';
+  if (festive()) {
+    // A sweater has no hood, pocket or strings: a pattern across the chest
+    // (or the back), a ribbed hem, and a collar at the neck.
+    g.save();
+    g.clip(torsoPath(len));
+    knitBand(
+      g,
+      HUMAN_SWEATER,
+      -SHOULDER_HALF - 1,
+      SHOULDER_HALF + 1,
+      -len * 0.68,
+      -len * 0.3,
+      back || pose.square ? 0 : 0.9
+    );
+    g.fillStyle = HUMAN_SWEATER.trim;
+    g.fillRect(-HEM_HALF - 1, 0.1, HEM_HALF * 2 + 2, 3);
+    g.fill(ellipsePath(back || pose.square ? 0 : 0.9, -len - 0.3, 3.1, 1.5));
+    g.restore();
+    g.strokeStyle = top().line;
+    g.lineWidth = LINE * 0.8;
+    g.stroke(torsoPath(len));
+    g.restore();
+    return;
+  }
   // Turned 45°, the hoodie's front sits toward the side it faces; square-on, in the middle.
   const turn = pose.square ? 0 : 1;
   if (back) {
@@ -799,6 +840,9 @@ function drawTorso(g: Ctx, pose: HumanPose, back: boolean): void {
 
 /** The hood bunched behind the neck, seen from the front: under the head, over the shoulders. */
 function drawHoodRim(g: Ctx, pose: HumanPose): void {
+  if (festive()) {
+    return;
+  }
   const s = shoulderOf(pose);
   const dx = pose.square ? 0 : -0.8;
   shape(g, ellipsePath(s.x + dx, s.y + 0.2, 5.0, 2.3, pose.lean), C.hoodie, C.hoodie.shade);
@@ -879,6 +923,9 @@ function drawHead(g: Ctx, pose: HumanPose, back: boolean, t: number, blink: bool
     shape(g, ellipsePath(0, 6.0, 3.0, 2.4), C.skin);
     shape(g, HAIR_BACK_PATH(), C.hair);
     hairStrands(g, true);
+    if (festive()) {
+      drawSantaHat(g);
+    }
     g.restore();
     return;
   }
@@ -899,7 +946,37 @@ function drawHead(g: Ctx, pose: HumanPose, back: boolean, t: number, blink: bool
   g.restore();
   shape(g, HAIR_FRONT_PATH(), C.hair);
   hairStrands(g, false);
+  if (festive()) {
+    drawSantaHat(g);
+  }
   g.restore();
+}
+
+/** A Santa hat's felt and its fur. */
+const HAT: Record<'felt' | 'fur', Paint> = SANTA_HAT;
+
+/**
+ * A Santa hat, in head-local space facing +x: pulled down over the crown of
+ * the mop, its point flopped over the back, a pom on its tip, and a band of
+ * fur round the brow with the fringe showing under it.
+ */
+function drawSantaHat(g: Ctx): void {
+  const cap = new Path2D();
+  cap.moveTo(8.8, -8.4);
+  cap.quadraticCurveTo(6.6, -17.4, -1.4, -17.6);
+  cap.quadraticCurveTo(-9.8, -17.8, -12.8, -11.2);
+  cap.quadraticCurveTo(-9.6, -13.0, -7.8, -8.8);
+  cap.closePath();
+  shape(g, cap, HAT.felt);
+  // A fold where the point tips over.
+  g.strokeStyle = HAT.felt.shade;
+  g.lineWidth = 0.7;
+  g.beginPath();
+  g.moveTo(-6.4, -15.6);
+  g.quadraticCurveTo(-7.6, -13.2, -7.0, -11.0);
+  g.stroke();
+  shape(g, ellipsePath(-12.6, -10.4, 2.2, 2.2), HAT.fur);
+  shape(g, capsule(v(-8.2, -8.9), 2.1, v(8.8, -8.0), 2.1), HAT.fur);
 }
 
 /** A few strands drawn into the mop, so it reads as hair and not a cap. */
@@ -1026,7 +1103,7 @@ function drawChinArm(g: Ctx, pose: HumanPose): void {
   const dy = h.y - elbow.y;
   const d = Math.hypot(dx, dy) || 1;
   const wrist = v(h.x - (dx / d) * 1.2, h.y - (dy / d) * 1.2);
-  shape(g, capsule(elbow, ARM_R[0], wrist, ARM_R[1]), C.hoodie);
+  shape(g, capsule(elbow, ARM_R[0], wrist, ARM_R[1]), top());
 }
 
 /**

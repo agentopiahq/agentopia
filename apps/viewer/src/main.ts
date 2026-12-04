@@ -3,9 +3,11 @@ import {
   OFFICE_IDLE_LIFE,
   OfficeFrame,
   SequencedEvent,
+  emptySessionBoard,
   systemClock,
 } from '@agentopia/core';
 
+import { pollSessionBoard } from './board';
 import { fetchContext, pollContext } from './context';
 import { SITE_URL, mountCredits } from './credits/credits';
 import { loadDismissed, rememberDismissed } from './dismissed';
@@ -43,6 +45,7 @@ async function boot(): Promise<void> {
   const renderer = new CartoonRenderer(undefined, {
     page: true,
     link: { label: 'agentopia.town', href: SITE_URL },
+    calendar: systemClock,
   });
   await renderer.mount(stage);
   mountCredits(stage, { clock: systemClock });
@@ -60,6 +63,11 @@ async function boot(): Promise<void> {
     (report) => renderer.setUsage(report),
     () => renderer.setUsage('none')
   );
+
+  // The session board: every recorded session by stage, empty until the first report.
+  const noSessions = (): void => renderer.setSessionBoard(emptySessionBoard(systemClock.now()));
+  noSessions();
+  pollSessionBoard((report) => renderer.setSessionBoard(report), noSessions);
 
   // Each desk's context: its monitor piles up as it fills, and a tap on the
   // monitor or the desk's name opens the breakdown.
@@ -101,6 +109,10 @@ async function boot(): Promise<void> {
 
   // Seeks swap in a fresh director, so the render loop reads a slot.
   let director!: Director;
+  // A click on the cat or the dog pets it.
+  renderer.onPatPet = (id): void => {
+    director.pat(id);
+  };
   let beforeRender: (() => void) | null = null;
   let onFrame: ((frame: OfficeFrame) => void) | null = null;
 

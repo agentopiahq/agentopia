@@ -32,6 +32,7 @@ import { BLIND_DOWN, WINDOW_LIGHTS, WINDOW_SPAN, blindZ } from './objects/wall';
 import { NOON, Sky } from './sky';
 import { activeStyle } from './styles/active';
 import { styled } from './styles/context';
+import { ThemeId, activeTheme } from './theme';
 
 /**
  * The office as one Tinycharts sheet: an annotated scene.
@@ -115,7 +116,6 @@ export interface RoomPiece {
  * unbroken behind the whole band; the three variants only vary the frame.
  */
 function band(side: WallSide, from: number, to: number): RoomPiece[] {
-  const facing: Facing = side === '-x' ? '+x' : side === '+x' ? '-x' : side === '-y' ? '+y' : '-y';
   // Which way along the wall the segment's local +x runs.
   const forward = side === '-x' || side === '+y' ? -1 : 1;
   const pieces: RoomPiece[] = [];
@@ -125,24 +125,33 @@ function band(side: WallSide, from: number, to: number): RoomPiece[] {
     const order = forward > 0 ? i : n - 1 - i;
     const variant = order % 3;
     const name = (variant === 0 ? 'windowBlind' : `windowBlind${variant + 1}`) as ObjectName;
-    const at: V3 =
-      side === '-x'
-        ? [WALL_X, c, 0]
-        : side === '+x'
-          ? [WALL_X1, c, 0]
-          : side === '+y'
-            ? [c, WALL_Y1, 0]
-            : [c, WALL_Y, 0];
-    pieces.push({ name, place: { at, facing }, wall: side });
+    pieces.push({ name, place: onWall(side, c), wall: side });
   }
   return pieces;
 }
+
+/** Where something hung on a wall stands: `along` the wall's inner face, facing into the room. */
+function onWall(side: WallSide, along: number): Placement {
+  const facing: Facing = side === '-x' ? '+x' : side === '+x' ? '-x' : side === '-y' ? '+y' : '-y';
+  const at: V3 =
+    side === '-x'
+      ? [WALL_X, along, 0]
+      : side === '+x'
+        ? [WALL_X1, along, 0]
+        : side === '+y'
+          ? [along, WALL_Y1, 0]
+          : [along, WALL_Y, 0];
+  return { at, facing };
+}
+
+/** Where along the back wall the usage board hangs. */
+const USAGE_AT = 14.55;
 
 const WALL_PIECES: RoomPiece[] = [
   // Inside the meeting room: the screen on its back wall.
   { name: 'screen', place: { at: [4.1, WALL_Y, 0], facing: '+y' }, wall: '-y' },
   // Over the print corner, the usage board; the clock over the water cooler.
-  { name: 'usageBoard', place: { at: [14.55, WALL_Y, 0], facing: '+y' }, wall: '-y' },
+  { name: 'usageBoard', place: { at: [USAGE_AT, WALL_Y, 0], facing: '+y' }, wall: '-y' },
   { name: 'clock', place: { at: [16.5, WALL_Y, 0], facing: '+y' }, wall: '-y' },
   // The window wall, glass end to end — past the meeting room and down the
   // desks — its blinds part down all along.
@@ -332,11 +341,85 @@ export const ROOM_PIECES: RoomPiece[] = [
   { name: 'dogBed', place: { at: [DOG_BED.x, DOG_BED.y, 0] } },
   // The cat tower, against the near right wall by the lounge.
   { name: 'catTower', place: { at: [CAT_TOWER.x, CAT_TOWER.y, 0], facing: '+y' } },
-  // The big sprint board, freestanding on its wheels, behind the huddle table.
+  // The session board, freestanding on its wheels, behind the huddle table.
   { name: 'mobileBoard', place: { at: [16.4, 10.3, 0], facing: '+y' } },
 ];
 
 const MOUNTED: RoomPiece[] = WALL_PIECES;
+
+// ---- themes ----------------------------------------------------------------
+
+/** What a theme does to the room. */
+export interface Dressing {
+  /** What it stands on the floor, sorted among the cast like the furniture. */
+  standing: RoomPiece[];
+  /** What it hangs on the walls, over what already hangs there. */
+  mounted: RoomPiece[];
+  /** The everyday pieces that make way for it while it is up. */
+  replaces: RoomPiece[];
+}
+
+/** Swags of fairy lights along a wall from `from` to `to`, hook to hook. */
+function lightRun(side: WallSide, from: number, to: number, name: ObjectName): RoomPiece[] {
+  const span = name === 'lightString' ? WINDOW_SPAN : to - from;
+  const n = Math.max(1, Math.round((to - from) / span));
+  return Array.from({ length: n }, (_, i) => ({
+    name,
+    place: onWall(side, from + (i + 0.5) * span),
+    wall: side,
+  }));
+}
+
+/**
+ * Where the Christmas tree stands: where the plant between the bookshelf and
+ * the dog's bed stood, which steps aside for it. Core walks nobody through a
+ * plant, so nobody walks through the tree, and whoever comes to water the
+ * plant waters the tree instead.
+ */
+export const TREE_SPOT = PLANTS[7];
+
+const CHRISTMAS: Dressing = {
+  standing: [{ name: 'christmasTree', place: { at: [TREE_SPOT.x, TREE_SPOT.y, 0] } }],
+  mounted: [
+    // A wreath in every window.
+    ...WALL_PIECES.filter((piece) => piece.name.startsWith('window')).map((piece): RoomPiece => ({
+      name: 'wreath',
+      place: piece.place,
+      wall: piece.wall,
+    })),
+    // Fairy lights all the way round, under the cornice: the two window
+    // walls' swags hang mullion to mullion, with a short one over the corner.
+    // On the back wall they stop either side of the usage board, which fills
+    // the wall to the cornice and is there to be read.
+    ...lightRun('-y', USAGE_AT - 13.55, USAGE_AT - 1.55, 'lightString'),
+    ...lightRun('-y', USAGE_AT + 1.5, USAGE_AT + 4.5, 'lightString'),
+    ...lightRun('-y', USAGE_AT + 4.5, USAGE_AT + 6.7, 'lightStringShort'),
+    ...lightRun('+y', WALL_X + 0.05, WALL_X1 - 0.05, 'lightString'),
+    ...(['-x', '+x'] as const).flatMap((side) => [
+      ...lightRun(side, WALL_Y, 3.5, 'lightStringShort'),
+      ...lightRun(side, 3.5, 21.5, 'lightString'),
+    ]),
+  ],
+  replaces: ROOM_PIECES.filter(
+    (piece) =>
+      piece.name === 'plant' &&
+      piece.place.at[0] === TREE_SPOT.x &&
+      piece.place.at[1] === TREE_SPOT.y
+  ),
+};
+
+const PLAIN: Dressing = { standing: [], mounted: [], replaces: [] };
+
+/** Each theme's dressing of the room. */
+export const THEME_PIECES: Readonly<Record<ThemeId, Dressing>> = {
+  none: PLAIN,
+  christmas: CHRISTMAS,
+};
+
+/** The room's dressing for a theme: the one in force, unless another is named. */
+export function dressing(theme: ThemeId = activeTheme()): Dressing {
+  return THEME_PIECES[theme];
+}
 
 /** A pen on the sheet, seen from a yaw. */
 export function sheetPen(ctx: CanvasRenderingContext2D, yaw = 0, shadowAlpha?: number): Iso {
@@ -1180,6 +1263,8 @@ export interface BakeOptions {
    * that pins the title to its own corner (`TITLE_LETTERING`) leaves it off.
    */
   lettering?: boolean;
+  /** The theme to dress the room in: the one in force, unless another is named. */
+  theme?: ThemeId;
 }
 
 /** What the margin labels say, by title: a part's annotation, for its popover. */
@@ -1221,8 +1306,15 @@ export function bakeSheet(
   const sctx = styled(shade.getContext('2d') as CanvasRenderingContext2D);
   sctx.scale(resolution, resolution);
   const sk = sheetPen(sctx, yaw, 1);
-  for (const piece of [...ROOM_PIECES, ...DESK_PIECES, ...MOUNTED]) {
-    if (piece.wall && wallAlpha(piece.wall, yaw) < 0.5) {
+  const dressed = dressing(options.theme);
+  for (const piece of [
+    ...ROOM_PIECES,
+    ...DESK_PIECES,
+    ...MOUNTED,
+    ...dressed.standing,
+    ...dressed.mounted,
+  ]) {
+    if ((piece.wall && wallAlpha(piece.wall, yaw) < 0.5) || dressed.replaces.includes(piece)) {
       continue;
     }
     sk.place(piece.place.at, piece.place.facing);
@@ -1237,7 +1329,7 @@ export function bakeSheet(
   ctx.filter = 'none';
   ctx.restore();
 
-  for (const piece of options.mounted === false ? [] : MOUNTED) {
+  for (const piece of options.mounted === false ? [] : [...MOUNTED, ...dressed.mounted]) {
     const alpha = piece.wall ? wallAlpha(piece.wall, yaw) : 1;
     if (alpha <= 0.01) {
       continue;

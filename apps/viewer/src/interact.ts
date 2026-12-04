@@ -8,7 +8,7 @@ import { MARGIN_NOTES, RoomPiece } from './room';
  *
  * An object that does one thing toggles at once: a door swings open, a
  * screen goes dark. One that does several opens a small popover of
- * controls beside it: a blind goes up, half or down. The sprint board opens
+ * controls beside it: a blind goes up, half or down. The session board opens
  * an editor of its own, and the usage board its ledger. Everything else is scenery, and a click on it is a
  * click on the floor.
  *
@@ -166,7 +166,7 @@ export const INTERACTIONS: Partial<Record<ObjectName, Interaction>> = {
       ];
     },
   },
-  mobileBoard: { kind: 'board', hint: 'open the sprint board' },
+  mobileBoard: { kind: 'board', hint: 'open the session board' },
   usageBoard: { kind: 'usage', hint: 'open the usage ledger' },
 };
 
@@ -209,7 +209,7 @@ const OWN: Partial<Record<ObjectName, Annotation>> = {
   windowBlind2: { title: 'WINDOWS', note: 'let the sun in, or keep it out' },
   windowBlind3: { title: 'WINDOWS', note: 'let the sun in, or keep it out' },
   projectionScreen: { title: 'PROJECTION SCREEN', note: 'for the company all-hands' },
-  mobileBoard: { title: 'SPRINT BOARD', note: 'what the team is on' },
+  mobileBoard: { title: 'SESSION BOARD', note: 'every session, by stage' },
   usageBoard: { title: 'USAGE BOARD', note: 'tokens and spend, by day' },
 };
 

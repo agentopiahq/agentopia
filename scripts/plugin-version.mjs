@@ -17,9 +17,16 @@ for (const harness of readdirSync(join(root, 'plugins'), { withFileTypes: true }
   if (!harness.isDirectory() || !existsSync(path)) {
     continue;
   }
-  const manifest = JSON.parse(readFileSync(path, 'utf8'));
+  const text = readFileSync(path, 'utf8');
+  const manifest = JSON.parse(text);
   if (manifest.version !== version) {
-    writeFileSync(path, `${JSON.stringify({ ...manifest, version }, null, 2)}\n`);
+    // Swap the version in place rather than reserializing, so the file keeps
+    // Prettier's layout (JSON.stringify would put every array item on its own line).
+    const stamped = text.replace(/("version"\s*:\s*)"[^"]*"/, `$1"${version}"`);
+    writeFileSync(
+      path,
+      stamped === text ? `${JSON.stringify({ ...manifest, version }, null, 2)}\n` : stamped
+    );
     process.stdout.write(`plugins/${harness.name}: ${manifest.version} -> ${version}\n`);
   }
 }

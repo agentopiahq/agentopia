@@ -1,3 +1,5 @@
+import { themeGlobal, withTheme } from '../src/__stories__/lib/theme';
+
 export const parameters = {
   layout: 'padded',
   backgrounds: { disable: true },
@@ -7,3 +9,9 @@ export const parameters = {
     },
   },
 };
+
+export const globalTypes = themeGlobal;
+
+export const initialGlobals = { theme: 'none' };
+
+export const decorators = [withTheme];

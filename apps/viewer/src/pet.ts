@@ -2,6 +2,8 @@ import { PetKind, PetView } from '@agentopia/core';
 
 import { SHEET } from './kit/palette';
 import { features } from './styles/context';
+import { DOG_SWEATER, SANTA_HAT, knitBand, sweaterLine } from './sweater';
+import { activeTheme } from './theme';
 
 const INK = SHEET.ink;
 
@@ -17,13 +19,16 @@ const INK = SHEET.ink;
  * canvas, which the renderer composites as a sprite and sorts among the
  * furniture like any figure (`petRig.ts`).
  *
+ * Dressed for Christmas (`theme.ts`), the dog wears a sweater and the cat a
+ * Santa hat.
+ *
  * Lengths are in sheet pixels at the 32px tile, before the per-pet `scale`;
  * y is negative upward from the floor.
  */
 
 type Ctx = CanvasRenderingContext2D;
 
-interface Vec {
+export interface Vec {
   x: number;
   y: number;
 }
@@ -99,11 +104,11 @@ const BLINK_FOR = 0.14;
 /** Where the drawing reaches, in sheet pixels round the feet, before `scale`. */
 export const BOX = { x0: -26, y0: -40, x1: 26, y1: 6 };
 
-type Eyes = 'open' | 'closed' | 'happy' | 'down';
-type Mouth = 'smile' | 'open' | 'tongue' | 'lap';
+export type Eyes = 'open' | 'closed' | 'happy' | 'down' | 'grumpy' | 'flat';
+export type Mouth = 'smile' | 'open' | 'tongue' | 'lap' | 'frown' | 'yawn';
 
 /** A leg, from where it leaves the body to the foot; a `paw` is a front foot held up. */
-interface Leg {
+export interface Leg {
   hip: Vec;
   foot: Vec;
   far: boolean;
@@ -124,6 +129,12 @@ export interface PetPose {
   toy?: Vec;
   /** Asleep: the z's float up. */
   zzz: boolean;
+  /** On its back, belly up (rolled over for a rub). */
+  upside?: boolean;
+  /** Ears flattened back (the cat, put out). */
+  earsBack?: boolean;
+  /** How puffed up the tail is, 1 as usual. */
+  puff?: number;
 }
 
 const lerp = (a: number, b: number, t: number): number => a + (b - a) * t;
@@ -142,7 +153,7 @@ function blinking(id: string, t: number): boolean {
 }
 
 /** Four legs straight down from the body to the floor, each foot shifted by `step`. */
-function legsDown(
+export function legsDown(
   b: Build,
   bodyY: number,
   step: (i: number) => Vec = () => ({ x: 0, y: 0 })
@@ -161,7 +172,7 @@ function legsDown(
 }
 
 /** A tail from the rump, swinging by `sway` (-1..1) and raised by `up` (0 low, 1 straight up). */
-function tailFrom(
+export function tailFrom(
   b: Build,
   body: PetPose['body'],
   up: number,
@@ -182,7 +193,7 @@ function tailFrom(
 }
 
 /** A sitting pet: rump down, chest up, front legs straight, the tail round its feet. */
-function sitting(b: Build, kind: PetKind, look: number, sway: number, tailUp = 0): PetPose {
+export function sitting(b: Build, kind: PetKind, look: number, sway: number, tailUp = 0): PetPose {
   const body = {
     x: b.body.x - 1.2,
     y: b.body.y - b.body.ry * 0.4,
@@ -253,7 +264,7 @@ function lying(b: Build, kind: PetKind, asleep: boolean, t: number): PetPose {
 }
 
 /** Standing on all fours, the legs stepping by `stride` (0..1 round a full stride). */
-function standing(
+export function standing(
   b: Build,
   kind: PetKind,
   stride: number | null,
@@ -562,7 +573,7 @@ function tailShape(tail: PetPose['tail'], w: number): Path2D {
   return path;
 }
 
-function ellipsePath(x: number, y: number, rx: number, ry: number, rot = 0): Path2D {
+export function ellipsePath(x: number, y: number, rx: number, ry: number, rot = 0): Path2D {
   const path = new Path2D();
   path.ellipse(x, y, rx, ry, rot, 0, Math.PI * 2);
   return path;
@@ -601,16 +612,18 @@ function drawHead(g: Ctx, kind: PetKind, pose: PetPose, id: string, clock: numbe
   let ears: Path2D[] = [];
   let snout: Path2D | null = null;
   if (kind === 'cat') {
+    // Flattened back, the tips swing down behind the head.
+    const back = pose.earsBack === true;
     ears = [
       earShape(
         { x: -r * 0.78, y: -r * 0.45 },
         { x: -r * 0.12, y: -r * 0.86 },
-        { x: -r * 0.62, y: -r * 1.42 }
+        back ? { x: -r * 1.25, y: -r * 0.95 } : { x: -r * 0.62, y: -r * 1.42 }
       ),
       earShape(
         { x: r * 0.18, y: -r * 0.88 },
         { x: r * 0.8, y: -r * 0.42 },
-        { x: r * 0.62, y: -r * 1.4 }
+        back ? { x: -r * 0.05, y: -r * 1.2 } : { x: r * 0.62, y: -r * 1.4 }
       ),
     ];
     shapes.push(...ears);
@@ -624,10 +637,12 @@ function drawHead(g: Ctx, kind: PetKind, pose: PetPose, id: string, clock: numbe
   if (kind === 'cat') {
     g.fill(ellipsePath(r * 0.38, r * 0.42, r * 0.46, r * 0.34));
     g.fillStyle = c.ear;
-    for (const [x0, x1, tx, ty] of [
-      [-0.62, -0.26, -0.55, -1.18],
-      [0.32, 0.64, 0.56, -1.16],
-    ]) {
+    for (const [x0, x1, tx, ty] of pose.earsBack
+      ? []
+      : [
+          [-0.62, -0.26, -0.55, -1.18],
+          [0.32, 0.64, 0.56, -1.16],
+        ]) {
       const inner = earShape(
         { x: r * x0, y: -r * 0.66 },
         { x: r * x1, y: -r * 0.74 },
@@ -659,6 +674,20 @@ function drawHead(g: Ctx, kind: PetKind, pose: PetPose, id: string, clock: numbe
         g.fillStyle = '#ffffff';
         g.fill(ellipsePath(x + 0.25, ey + dy - 0.35, 0.25, 0.25));
         g.fillStyle = INK;
+      } else if (eyes === 'grumpy') {
+        // A narrowed eye under a brow slanting down to the nose.
+        g.fill(ellipsePath(x, ey + 0.2, 0.7 * s, 0.6 * s));
+        g.beginPath();
+        g.moveTo(x - 1.2, ey - 1.5);
+        g.lineTo(x + 1.1, ey - 0.6);
+        g.stroke();
+      } else if (eyes === 'flat') {
+        // Half-lidded: a dot under a straight lid. Can't be bothered.
+        g.fill(ellipsePath(x, ey + 0.4, 0.7 * s, 0.5 * s));
+        g.beginPath();
+        g.moveTo(x - 1.1, ey - 0.05);
+        g.lineTo(x + 1.1, ey - 0.05);
+        g.stroke();
       } else if (eyes === 'closed') {
         g.beginPath();
         g.moveTo(x - 1, ey + 0.2);
@@ -686,12 +715,25 @@ function drawHead(g: Ctx, kind: PetKind, pose: PetPose, id: string, clock: numbe
       g.strokeStyle = INK;
       g.lineWidth = 0.55;
       g.beginPath();
-      // The little ω.
-      g.moveTo(nx - 1.3, ny + 0.6);
-      g.quadraticCurveTo(nx - 0.65, ny + 1.4, nx, ny + 0.55);
-      g.quadraticCurveTo(nx + 0.65, ny + 1.4, nx + 1.3, ny + 0.6);
+      if (pose.mouth === 'frown') {
+        // Turned down.
+        g.moveTo(nx - 1.2, ny + 1.5);
+        g.quadraticCurveTo(nx, ny + 0.5, nx + 1.2, ny + 1.5);
+      } else {
+        // The little ω.
+        g.moveTo(nx - 1.3, ny + 0.6);
+        g.quadraticCurveTo(nx - 0.65, ny + 1.4, nx, ny + 0.55);
+        g.quadraticCurveTo(nx + 0.65, ny + 1.4, nx + 1.3, ny + 0.6);
+      }
       g.stroke();
-      if (pose.mouth === 'lap' || pose.mouth === 'open') {
+      if (pose.mouth === 'yawn') {
+        const gape = ellipsePath(nx + 0.1, ny + 1.9, 1.25, 1.55);
+        g.fillStyle = '#8f2f45';
+        g.fill(gape);
+        g.stroke(gape);
+        g.fillStyle = '#e8708a';
+        g.fill(ellipsePath(nx + 0.1, ny + 2.7, 0.8, 0.55));
+      } else if (pose.mouth === 'lap' || pose.mouth === 'open') {
         g.fillStyle = '#e8708a';
         g.fill(ellipsePath(nx + 0.2, ny + 1.5, 0.6, 0.55));
       }
@@ -717,9 +759,20 @@ function drawHead(g: Ctx, kind: PetKind, pose: PetPose, id: string, clock: numbe
       g.lineWidth = 0.6;
       g.beginPath();
       g.moveTo(nx - 0.2, ny + 0.8);
-      g.quadraticCurveTo(nx - 0.6, ny + 2.2, nx - 2.2, ny + 1.8);
+      if (pose.mouth === 'frown') {
+        g.quadraticCurveTo(nx - 1.6, ny + 1.2, nx - 2.4, ny + 2.6);
+      } else {
+        g.quadraticCurveTo(nx - 0.6, ny + 2.2, nx - 2.2, ny + 1.8);
+      }
       g.stroke();
-      if (pose.mouth === 'tongue' || pose.mouth === 'lap' || pose.mouth === 'open') {
+      if (pose.mouth === 'yawn') {
+        const gape = ellipsePath(nx - 1.4, ny + 2.4, 1.5, 1.8);
+        g.fillStyle = '#8f2f45';
+        g.fill(gape);
+        g.stroke(gape);
+        g.fillStyle = '#ef7d92';
+        g.fill(ellipsePath(nx - 1.4, ny + 3.4, 1, 0.7));
+      } else if (pose.mouth === 'tongue' || pose.mouth === 'lap' || pose.mouth === 'open') {
         g.fillStyle = '#ef7d92';
         g.strokeStyle = '#b44a5e';
         g.lineWidth = 0.4;
@@ -774,11 +827,71 @@ function drawToy(g: Ctx, kind: PetKind, at: Vec, t: number): void {
   }
 }
 
+/**
+ * The dog's sweater, pulled on over its middle: from behind the shoulders
+ * to short of the rump, knitted across, with a rib at the neck and the hem.
+ * In the body's own frame, so it follows the body as it sits or lies.
+ */
+function dogSweater(g: Ctx, body: PetPose['body']): void {
+  const { rx, ry } = body;
+  const sweater = DOG_SWEATER;
+  const back = -rx * 0.55;
+  const neck = rx * 0.8;
+  g.save();
+  g.translate(body.x, body.y);
+  g.rotate(body.tilt);
+  g.clip(ellipsePath(0, 0, rx, ry));
+  g.fillStyle = sweater.body;
+  g.fillRect(back, -ry - 1, neck - back, ry * 2 + 2);
+  knitBand(g, sweater, back, neck, -ry * 0.5, ry * 0.25, (back + neck) / 2);
+  // The ribbed hem and collar, in the trim.
+  g.fillStyle = sweater.trim;
+  for (const x of [back, neck - 1.3]) {
+    g.fillRect(x, -ry - 1, 1.3, ry * 2 + 2);
+  }
+  g.strokeStyle = sweaterLine(sweater);
+  g.lineWidth = 0.5;
+  g.beginPath();
+  g.moveTo(back, -ry - 1);
+  g.lineTo(back, ry + 1);
+  g.stroke();
+  g.restore();
+}
+
+/**
+ * The cat's Santa hat, in the head's frame: perched on the crown between
+ * the ears, its point flopped over the back, a pom on its tip and fur round
+ * the brim.
+ */
+function catHat(g: Ctx, r: number): void {
+  const paint = (path: Path2D, p: { fill: string; line: string }): void => {
+    g.lineJoin = 'round';
+    g.strokeStyle = p.line;
+    g.lineWidth = LINE * 0.7;
+    g.fillStyle = p.fill;
+    g.fill(path);
+    g.stroke(path);
+  };
+  const cap = new Path2D();
+  cap.moveTo(r * 0.42, -r * 0.84);
+  cap.quadraticCurveTo(r * 0.3, -r * 1.62, -r * 0.3, -r * 1.66);
+  cap.quadraticCurveTo(-r * 0.86, -r * 1.66, -r * 1.02, -r * 1.12);
+  cap.quadraticCurveTo(-r * 0.66, -r * 1.24, -r * 0.42, -r * 0.88);
+  cap.closePath();
+  paint(cap, SANTA_HAT.felt);
+  paint(ellipsePath(-r * 1.02, -r * 1.06, r * 0.27, r * 0.27), SANTA_HAT.fur);
+  paint(
+    capsule({ x: -r * 0.48, y: -r * 0.86 }, { x: r * 0.48, y: -r * 0.82 }, r * 0.34),
+    SANTA_HAT.fur
+  );
+}
+
 /** Draw a pose, facing +x, with the feet at the origin. */
 export function drawPet(g: Ctx, kind: PetKind, pose: PetPose, id: string, clock: number): void {
   const b = BUILD[kind];
   const c = b.coat;
   const legShape = (leg: Leg): Path2D => capsule(leg.hip, leg.foot, b.legW);
+  const festive = activeTheme() === 'christmas';
 
   // The far legs, in the coat's shade, behind everything.
   silhouette(g, pose.legs.filter((l) => l.far).map(legShape), c.d, c.edge);
@@ -797,15 +910,17 @@ export function drawPet(g: Ctx, kind: PetKind, pose: PetPose, id: string, clock:
   // The body, tail and near legs as one silhouette.
   const body = ellipsePath(pose.body.x, pose.body.y, pose.body.rx, pose.body.ry, pose.body.tilt);
   const near = pose.legs.filter((l) => !l.far).map(legShape);
-  silhouette(g, [tailShape(pose.tail, b.tailW), body, ...near], c.m, c.edge);
+  silhouette(g, [tailShape(pose.tail, b.tailW * (pose.puff ?? 1)), body, ...near], c.m, c.edge);
   // The pale belly and bib, and white socks on the cat.
   g.save();
   g.clip(body);
   g.fillStyle = c.belly;
+  // Belly up, it is the top of the body that is pale.
+  const under = pose.upside ? -1 : 1;
   g.fill(
     ellipsePath(
       pose.body.x + pose.body.rx * 0.35,
-      pose.body.y + pose.body.ry * 0.75,
+      pose.body.y + pose.body.ry * 0.75 * under,
       pose.body.rx * 0.75,
       pose.body.ry * 0.55,
       pose.body.tilt
@@ -818,7 +933,10 @@ export function drawPet(g: Ctx, kind: PetKind, pose: PetPose, id: string, clock:
       g.fill(ellipsePath(leg.foot.x, leg.foot.y - 0.3, b.legW * 0.5, b.legW * 0.42));
     }
   }
-  if (kind === 'cat') {
+  if (kind === 'dog' && festive) {
+    dogSweater(g, pose.body);
+  }
+  if (kind === 'cat' && !pose.upside) {
     // Tabby stripes over the back.
     g.save();
     g.clip(body);
@@ -843,6 +961,8 @@ export function drawPet(g: Ctx, kind: PetKind, pose: PetPose, id: string, clock:
   drawHead(g, kind, pose, id, clock);
   if (kind === 'dog') {
     dogEar(g, b.head.r, true, pose.flap, c);
+  } else if (festive) {
+    catHat(g, b.head.r);
   }
   g.restore();
 

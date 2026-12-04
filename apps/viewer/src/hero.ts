@@ -10,6 +10,7 @@ import {
 import { mountCredits } from './credits/credits';
 import { HERO_EPOCH, HeroScript } from './heroScript';
 import { mockContextGlance, mockContextReport } from './mockContext';
+import { mockSessionBoard } from './mockSessions';
 import { mockUsageReport } from './mockUsage';
 import { CartoonRenderer, type TitleLink } from './renderer';
 import { mountSettings } from './settings';
@@ -43,7 +44,11 @@ export function mountHero(host: HTMLElement, options: HeroOptions = {}): () => v
   // The script runs on its own timeline; the wall clock still shows the visitor's time.
   // The office is the whole page: paper edge to edge, its title pinned top
   // left, with the page's link under the slogan.
-  const renderer = new CartoonRenderer(systemClock, { page: true, link: options.link });
+  const renderer = new CartoonRenderer(systemClock, {
+    page: true,
+    link: options.link,
+    calendar: systemClock,
+  });
   const clock = manualClock(HERO_EPOCH - 1500);
   const rng = seededRng(seed);
   const script = new HeroScript(rng);
@@ -56,6 +61,7 @@ export function mountHero(host: HTMLElement, options: HeroOptions = {}): () => v
 
   let seq = 0;
   let rafId = 0;
+  let boardAt = -Infinity;
   let last = 0;
   let disposed = false;
   let mounted = false;
@@ -84,6 +90,11 @@ export function mountHero(host: HTMLElement, options: HeroOptions = {}): () => v
     renderer.setContext(
       Object.fromEntries(frame.desks.map((desk) => [desk.bus, mockContextGlance(desk.bus)]))
     );
+    // The session board follows the desks, once a second: the desks now over a made-up week.
+    if (now - boardAt >= 1000) {
+      boardAt = now;
+      renderer.setSessionBoard(mockSessionBoard(frame.desks, systemClock.now()));
+    }
     renderer.render(frame);
     rafId = requestAnimationFrame(loop);
   };
@@ -102,6 +113,10 @@ export function mountHero(host: HTMLElement, options: HeroOptions = {}): () => v
     // Nor any transcripts: a desk's monitor opens a made-up breakdown of its context.
     renderer.contextSource = (bus) => Promise.resolve(mockContextReport(bus, systemClock.now()));
     renderer.contextDemo = true;
+    // A click on the cat or the dog pets it.
+    renderer.onPatPet = (id): void => {
+      director.pat(id);
+    };
     // The site's footer lives in the office's corners; its legal pages are on this site.
     unmountCredits = mountCredits(host, { clock: systemClock, site: '' });
     // Above the camera's mice, as in the app: a key that saves a picture of the whole view.

@@ -4,6 +4,7 @@ import { IncomingMessage, Server, ServerResponse, createServer } from 'node:http
 import { AddressInfo } from 'node:net';
 import { extname, join, normalize } from 'node:path';
 
+import { BoardSource, RecordedBoard } from './board';
 import { ContextSource, OfficeContext } from './context';
 import { StopFollowing, followFile } from './follow';
 import { Harness, contextReaders, harnessFor, usageReaders } from './harness';
@@ -71,6 +72,11 @@ export interface OfficeServerOptions {
    * own records (`contextReaders`) unless told otherwise, or nowhere (`null`).
    */
   context?: ContextSource | null;
+  /**
+   * Where `/api/board` places every recorded session from: the sessions
+   * directory unless told otherwise, or nowhere (`null`, a 404).
+   */
+  board?: BoardSource | null;
 }
 
 function sendJson(res: ServerResponse, status: number, body: unknown): void {
@@ -268,9 +274,22 @@ function handle(
   options: OfficeServerOptions,
   usage: UsageSource | null,
   context: ContextSource | null,
+  board: BoardSource | null,
   bundle: ViewerBundle | null
 ): void {
   const url = new URL(req.url ?? '/', 'http://localhost');
+
+  if (url.pathname === '/api/board') {
+    if (!board) {
+      sendJson(res, 404, { error: 'no board source' });
+      return;
+    }
+    board.report(Date.now()).then(
+      (report) => sendJson(res, 200, report),
+      () => sendJson(res, 500, { error: 'could not read sessions' })
+    );
+    return;
+  }
 
   if (url.pathname === '/api/context') {
     serveContext(res, url, context);
@@ -372,12 +391,15 @@ export function startOfficeServer(options: OfficeServerOptions): Promise<Running
   // One set of readers for the server's life, so records are read once and then followed.
   const usage = options.usage === undefined ? defaultUsage() : options.usage;
   const context = options.context === undefined ? defaultContext(options) : options.context;
+  const board = options.board === undefined ? new RecordedBoard() : options.board;
   // Read once, so the server keeps serving its own viewer through an upgrade.
   const bundle = ViewerBundle.load(options.viewerDist);
 
   const attempt = (port: number, remaining: number): Promise<RunningServer> =>
     new Promise((resolve, reject) => {
-      const server = createServer((req, res) => handle(req, res, options, usage, context, bundle));
+      const server = createServer((req, res) =>
+        handle(req, res, options, usage, context, board, bundle)
+      );
       server.once('error', (err: Error & { code?: string }) => {
         if (err.code === 'EADDRINUSE' && remaining > 0 && port !== 0) {
           resolve(attempt(port + 1, remaining - 1));

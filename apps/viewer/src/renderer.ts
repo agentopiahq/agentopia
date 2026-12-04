@@ -8,6 +8,7 @@ import {
   DeskView,
   OfficeFrame,
   PetView,
+  SessionBoardReport,
   UsageReport,
 } from '@agentopia/core';
 import {
@@ -25,7 +26,13 @@ import {
   Texture,
 } from 'pixi.js';
 
-import { BoardContent, DEFAULT_BOARD, normalizeBoard } from './board';
+import {
+  BoardContent,
+  DEFAULT_BOARD,
+  normalizeBoard,
+  sampleSessionBoard,
+  sessionBoardKey,
+} from './board';
 import { BoardEditor } from './boardEditor';
 import {
   AgentRig,
@@ -56,7 +63,8 @@ import {
 } from './interact';
 import { fontsReady } from './kit/fonts';
 import { Box3, FONT, Iso, V3, drawOrder, hull, viewToward } from './kit/iso';
-import { ACCENT, MAT, SHEET, hexNum } from './kit/palette';
+import { ACCENT, MAT, SHEET, hexNum, mix } from './kit/palette';
+import { glowOf } from './lights';
 import { CLUTTER_TONES, TerminalRect, clutterFor, terminalRect } from './monitorClutter';
 import { MONITOR_SCREEN, OBJECTS, chairPose } from './objects';
 import { drawObject, measure, partsFor, worldBox } from './objects/bake';
@@ -81,6 +89,7 @@ import {
   TILE,
   TITLE_LETTERING,
   bakeSheet,
+  dressing,
   officeOutline,
   sheetPen,
   sheetPoint,
@@ -118,6 +127,15 @@ import {
   useStyle,
 } from './styles';
 import { lum, parseColor } from './styles/color';
+import {
+  THEMES,
+  ThemeId,
+  activeTheme,
+  pickedTheme,
+  seasonalTheme,
+  themeById,
+  useTheme,
+} from './theme';
 import { UsageBoardState, glanceOf } from './usage';
 import { UsagePanel } from './usagePanel';
 import { Wind } from './wind';
@@ -251,6 +269,62 @@ interface Baked extends Standing {
   canvas?: HTMLCanvasElement;
   /** A canvas re-drawn in place while a drag turns the room, and its texture. */
   draft?: { canvas: HTMLCanvasElement; texture: Texture };
+  /** Its fairy lights, lit over its drawing (see `OfficeObject.lights`). */
+  lights?: Container;
+  bulbs?: LitBulb[];
+}
+
+/** One fairy light as the office lights it: a soft halo under a lit bulb. */
+interface LitBulb {
+  channel: number;
+  halo: Sprite;
+  core: Sprite;
+}
+
+/** The side of the square canvases a bulb's glow and its lit glass are drawn in. */
+const BULB_TEXTURE = 64;
+/** How far a bulb's halo spreads, in bulb radii. */
+const HALO_REACH = 3.6;
+
+/** A bulb's two textures, white for tinting: a halo fading out, and the lit glass. */
+function bulbTextures(): { halo: Texture; core: Texture } {
+  const draw = (stops: Array<[number, string]>, cx: number, cy: number): Texture => {
+    const canvas = document.createElement('canvas');
+    canvas.width = BULB_TEXTURE;
+    canvas.height = BULB_TEXTURE;
+    const g = canvas.getContext('2d') as CanvasRenderingContext2D;
+    const half = BULB_TEXTURE / 2;
+    const paint = g.createRadialGradient(cx, cy, 0, half, half, half);
+    for (const [at, color] of stops) {
+      paint.addColorStop(at, color);
+    }
+    g.fillStyle = paint;
+    g.fillRect(0, 0, BULB_TEXTURE, BULB_TEXTURE);
+    return textureOf(canvas, 1);
+  };
+  const half = BULB_TEXTURE / 2;
+  return {
+    halo: draw(
+      [
+        [0, 'rgba(255,255,255,0.85)'],
+        [0.35, 'rgba(255,255,255,0.32)'],
+        [1, 'rgba(255,255,255,0)'],
+      ],
+      half,
+      half
+    ),
+    // Brightest up and to the right, where the office's light catches every ball.
+    core: draw(
+      [
+        [0, 'rgba(255,255,255,1)'],
+        [0.9, 'rgba(226,226,226,1)'],
+        [0.94, 'rgba(226,226,226,0)'],
+        [1, 'rgba(226,226,226,0)'],
+      ],
+      half * 1.25,
+      half * 0.75
+    ),
+  };
 }
 
 /**
@@ -313,6 +387,10 @@ const SCREEN_H = (MONITOR_SCREEN.z1 - MONITOR_SCREEN.z0) * TILE;
 const FILL_STEPS = 40;
 /** What hovering an occupied desk's monitor says. */
 const MONITOR_HINT = "what's in context";
+/** What hovering a pet says. */
+const PET_HINT: Record<PetView['kind'], string> = { cat: 'pet the cat', dog: 'pet the dog' };
+/** How far round the pointer a pet is still hit, in sheet pixels: they are small. */
+const PET_REACH = 2.5;
 /** The clutter's title-bar tones, `CLUTTER_TONES` of them. */
 const CLUTTER_BARS = [MAT.cobalt.m, MAT.tomato.m, MAT.mint.d, MAT.mustard.m, MAT.slate.m].map(
   hexNum
@@ -327,6 +405,10 @@ const ACTOR_HEIGHT = 1.4;
 
 /** Where a viewer's drawing style is kept. */
 const STYLE_KEY = 'agentopia.office.style.v1';
+/** Where a viewer's choice of daylight is kept: `local` for its own clock, else the time-lapse. */
+const DAYLIGHT_KEY = 'agentopia.office.daylight.v1';
+/** Where a viewer's theme is kept. */
+const THEME_KEY = 'agentopia.office.theme.v1';
 
 const INK = hexNum(SHEET.ink);
 const PAPER = hexNum(SHEET.paper);
@@ -744,6 +826,17 @@ export interface RendererOptions {
    * started" card, the app's way to the website.
    */
   link?: TitleLink;
+  /**
+   * The calendar the theme follows until the viewer picks one: Christmas in
+   * December. Left out (the stories), the office stays plain unless a theme is picked.
+   */
+  calendar?: Clock;
+  /**
+   * A theme the office wears whatever this viewer picked or the season
+   * brings: the stories' theme toolbar. Picking one in the settings card
+   * still changes it for the visit.
+   */
+  theme?: ThemeId;
 }
 
 /** In page mode, how far the office stands in from the view's edges, in sheet pixels. */
@@ -818,6 +911,8 @@ export class CartoonRenderer {
     this.page = options.page ?? false;
     this.badge = options.badge;
     this.link = options.link;
+    this.calendar = options.calendar;
+    this.fixedTheme = options.theme;
   }
 
   private app = new Application();
@@ -828,6 +923,12 @@ export class CartoonRenderer {
   private readonly badge: string | undefined;
   /** In page mode, the link under the slogan (`RendererOptions.link`). */
   private readonly link: TitleLink | undefined;
+  /** The calendar the theme follows until one is picked (`RendererOptions.calendar`). */
+  private readonly calendar: Clock | undefined;
+  /** The theme worn whatever was picked (`RendererOptions.theme`). */
+  private readonly fixedTheme: ThemeId | undefined;
+  /** The theme this viewer picked, or null while the season picks it. */
+  private themePick: ThemeId | null = null;
   /** In page mode: what stays put while the camera moves, pinned to the view's corners. */
   private hud = new Container();
   /** In page mode: the title block, as page text pinned to the view's top-left corner. */
@@ -869,6 +970,14 @@ export class CartoonRenderer {
   private standing: Baked[] = [];
   /** The things hung on the walls, over the sheet and under everything else. */
   private mounted: Baked[] = [];
+  /** The theme's own pieces, and the everyday ones stood aside for them while it is up. */
+  private dressed: { standing: Baked[]; mounted: Baked[]; aside: Baked[] } = {
+    standing: [],
+    mounted: [],
+    aside: [],
+  };
+  /** The fairy lights' shared textures, made the first time anything is lit. */
+  private bulbArt: { halo: Texture; core: Texture } | null = null;
   private wallLayer = new Container();
   /** Rain running down the window glass, drawn live over the windows. */
   private rain = new Graphics();
@@ -899,7 +1008,7 @@ export class CartoonRenderer {
   private skyStep = -1;
   /** The sky clock's change count the sky was last drawn at: a change by hand redraws it at once. */
   private skyVersion = -1;
-  /** The time outside the windows: the wall clock's time-lapse, or set by hand in the settings. */
+  /** The time outside the windows: the wall clock's time-lapse, set by hand, or local time, in the settings. */
   readonly skyClock = new SkyClock();
   /** The weather outside: the clock's, or one picked by hand in the settings. */
   readonly skyWeather = new SkyWeather();
@@ -929,6 +1038,9 @@ export class CartoonRenderer {
   private contextGlances = new Map<string, number>();
   /** What the usage board shows; unset, its authored sample day (the marketing site, stories). */
   private usage: UsageBoardState | undefined = undefined;
+  /** Every session by stage, for the session board; unset, its authored afternoon (stories). */
+  private sessions: SessionBoardReport | undefined = undefined;
+  private sessionsKey = '';
   /** The piece the popover is open on, and the piece under the pointer. */
   private open: Baked | null = null;
   private hovering = false;
@@ -972,6 +1084,11 @@ export class CartoonRenderer {
    * popover; the control is offered only where the page sets this (the floor).
    */
   onDismissSession: ((bus: string) => void) | null = null;
+  /**
+   * Called with a pet's id when it is clicked, to pet it (`Director.pat`);
+   * pets are only clickable where the page sets this.
+   */
+  onPatPet: ((id: string) => void) | null = null;
   /** Called when "every session" is tapped, from one session's view. */
   onOpenFloor: (() => void) | null = null;
   private back = new Text({ text: '‹ every session', style: hand(18, LEAD, '700') });
@@ -994,6 +1111,11 @@ export class CartoonRenderer {
   async mount(host: HTMLElement): Promise<void> {
     // The drawing style this viewer last picked, before anything is drawn.
     useStyle(styleById(localStore()?.getItem(STYLE_KEY)));
+    // And the theme it picked, or else the season's.
+    this.themePick = pickedTheme(localStore()?.getItem(THEME_KEY));
+    useTheme(this.fixedTheme ?? this.themePick ?? this.seasonsTheme());
+    // And whether its sky keeps its own local time.
+    this.skyClock.keepLocalTime(localStore()?.getItem(DAYLIGHT_KEY) === 'local');
     await this.app.init({
       width: host.clientWidth || 800,
       height: host.clientHeight || 600,
@@ -1122,6 +1244,7 @@ export class CartoonRenderer {
     for (const baked of this.standing) {
       this.actorLayer.addChild(baked.node);
     }
+    this.dress();
     this.bake(this.wantedResolution(1), 0);
 
     this.readout.label.anchor.set(1, 0);
@@ -1208,6 +1331,21 @@ export class CartoonRenderer {
     return this.skyClock.following;
   }
 
+  /** Whether the sky keeps this viewer's own local time rather than the time-lapse. */
+  skyKeepsLocalTime(): boolean {
+    return this.skyClock.keepsLocalTime;
+  }
+
+  /** Have the sky keep this viewer's local time (`on`) or the time-lapse, and remember it for this viewer. */
+  keepSkyOnLocalTime(on: boolean): void {
+    this.skyClock.keepLocalTime(on);
+    try {
+      localStore()?.setItem(DAYLIGHT_KEY, on ? 'local' : 'lapse');
+    } catch {
+      // A viewer with no storage keeps the choice for this visit only.
+    }
+  }
+
   /** The kind of weather outside now. */
   weatherNow(): WeatherKind {
     return this.skyWeather.at(this.skyNow).kind;
@@ -1257,6 +1395,102 @@ export class CartoonRenderer {
     this.paintDrop();
     this.applyFinish();
     this.bake(this.bakedAt || this.wantedResolution(this.world.scale.x || 1), this.yaw);
+  }
+
+  /** The themes the office can be dressed in. */
+  themes(): { id: string; label: string; tip: string }[] {
+    return THEMES.map(({ id, label, tip }) => ({ id, label, tip }));
+  }
+
+  /** The theme the office is dressed in now. */
+  themeNow(): string {
+    return activeTheme();
+  }
+
+  /** Dress the office in another theme from now on, and remember it for this viewer. */
+  pickTheme(id: string): void {
+    const theme = themeById(id);
+    this.themePick = theme;
+    try {
+      localStore()?.setItem(THEME_KEY, theme);
+    } catch {
+      // A viewer with no storage keeps the theme for this visit only.
+    }
+    this.wearTheme(theme);
+  }
+
+  /** Whether this viewer picked the theme, rather than the season. */
+  themePicked(): boolean {
+    return this.themePick !== null;
+  }
+
+  /** Forget the theme picked and let the season dress the office again. */
+  followSeason(): void {
+    this.themePick = null;
+    try {
+      localStore()?.removeItem(THEME_KEY);
+    } catch {
+      // Nothing was kept to forget.
+    }
+    this.wearTheme(this.seasonsTheme());
+  }
+
+  /** The theme the season brings now: none without a calendar, or the fixed one. */
+  private seasonsTheme(): ThemeId {
+    if (this.fixedTheme) {
+      return this.fixedTheme;
+    }
+    return this.calendar ? seasonalTheme(this.calendar.now()) : 'none';
+  }
+
+  /** Dress the office in `theme`, redrawing it if that changed anything. */
+  private wearTheme(theme: ThemeId): void {
+    if (!useTheme(theme) || !this.host) {
+      return;
+    }
+    this.dress();
+    this.bake(this.bakedAt || this.wantedResolution(this.world.scale.x || 1), this.yaw);
+  }
+
+  /**
+   * Take the last theme's dressing down and put up the one in force: its
+   * pieces stand among the furniture and hang on the walls like any other,
+   * and the everyday pieces it replaces step aside until it comes down.
+   */
+  private dress(): void {
+    const gone = new Set([...this.dressed.standing, ...this.dressed.mounted]);
+    for (const baked of gone) {
+      const texture = baked.sprite.texture;
+      if (texture !== Texture.EMPTY && texture !== baked.draft?.texture) {
+        texture.destroy(true);
+      }
+      baked.draft?.texture.destroy(true);
+      baked.node.destroy({ children: true });
+    }
+    this.standing = this.standing.filter((baked) => !gone.has(baked));
+    this.mounted = this.mounted.filter((baked) => !gone.has(baked));
+    for (const baked of this.dressed.aside) {
+      this.standing.push(baked);
+      this.actorLayer.addChild(baked.node);
+    }
+
+    const { standing, mounted, replaces } = dressing();
+    const aside = this.standing.filter((baked) => replaces.includes(baked.piece));
+    this.standing = this.standing.filter((baked) => !aside.includes(baked));
+    for (const baked of aside) {
+      this.actorLayer.removeChild(baked.node);
+    }
+    const stood = standing.flatMap((piece) => this.makeParts(piece));
+    for (const baked of stood) {
+      this.standing.push(baked);
+      this.actorLayer.addChild(baked.node);
+    }
+    const hung = mounted.map((piece) => this.makeStanding(piece));
+    for (const baked of hung) {
+      this.mounted.push(baked);
+      this.wallLayer.addChild(baked.node);
+    }
+    this.dressed = { standing: stood, mounted: hung, aside };
   }
 
   /** The page round the sheet, in the drawing style's paper. */
@@ -1340,12 +1574,21 @@ export class CartoonRenderer {
     baked.box = worldBox(probe, print);
   }
 
-  /** A piece's state as it is drawn now, with what only this frame knows. */
+  /**
+   * A piece's state as it is drawn now, with what only this frame knows, and
+   * the theme the office is dressed in, for the pieces that dress up for it.
+   */
   private stateOf = (piece: RoomPiece): PieceState => {
+    const state = this.ownState(piece);
+    const theme = activeTheme();
+    return theme === 'none' ? state : { ...state, theme };
+  };
+
+  private ownState(piece: RoomPiece): PieceState {
     const key = pieceKey(piece);
     const state = this.store.get(key);
     if (piece.name === 'mobileBoard') {
-      return { ...state, inkImage: this.inkImages.get(key) };
+      return { ...state, inkImage: this.inkImages.get(key), sessions: this.sessions };
     }
     if (piece.name === 'clock') {
       return { ...state, minutes: this.clockMinute };
@@ -1361,7 +1604,7 @@ export class CartoonRenderer {
       return { ...state, ...chair };
     }
     return state;
-  };
+  }
 
   /**
    * Pull each desk's chair in under its lead as it sits, on the same curve,
@@ -1438,6 +1681,74 @@ export class CartoonRenderer {
       old.destroy(true);
     }
     baked.sprite.position.set(rect.x, rect.y);
+    this.layLights(baked, yaw);
+  }
+
+  /**
+   * Hang an object's fairy lights over its drawing, where they are from this
+   * yaw: a halo and a lit bulb for each, on the sheet's own coordinates like
+   * the piece's sprite, so they sort, fade and turn with it.
+   */
+  private layLights(baked: Baked, yaw: number): void {
+    const obj = OBJECTS[baked.piece.name];
+    if (!obj.lights) {
+      return;
+    }
+    baked.lights?.destroy({ children: true });
+    const layer = new Container();
+    const probe = this.pen({} as CanvasRenderingContext2D, yaw);
+    probe.place(baked.piece.place.at, baked.piece.place.facing);
+    this.bulbArt ??= bulbTextures();
+    const { halo, core } = this.bulbArt;
+    const lit = (texture: Texture, at: [number, number], size: number, color: string): Sprite => {
+      const sprite = new Sprite(texture);
+      sprite.anchor.set(0.5);
+      sprite.position.set(at[0], at[1]);
+      sprite.width = size;
+      sprite.height = size;
+      sprite.tint = styleHex(color);
+      return sprite;
+    };
+    baked.bulbs = obj.lights(probe, this.stateOf(baked.piece)).map((bulb) => {
+      const at = probe.P(bulb.at);
+      const r = bulb.r * TILE;
+      return {
+        channel: bulb.channel,
+        halo: lit(halo, at, r * 2 * HALO_REACH, bulb.color),
+        core: lit(core, at, r * 2, mix(bulb.color, '#ffffff', 0.22)),
+      };
+    });
+    // Every halo under every bulb, so a neighbour's glow never dulls a bulb.
+    layer.addChild(...baked.bulbs.map((bulb) => bulb.halo), ...baked.bulbs.map((b) => b.core));
+    baked.node.addChild(layer);
+    baked.lights = layer;
+  }
+
+  /**
+   * Run the fairy lights through their programme: each bulb as bright as its
+   * channel is now, its halo reaching further after dark.
+   */
+  private stepLights(at: number): void {
+    const dark = 1 - this.sky.day;
+    // For a viewer who has asked their system for less motion, the lights stay on, steady.
+    const still =
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    for (const baked of [...this.dressed.standing, ...this.dressed.mounted]) {
+      if (!baked.lights || !baked.bulbs) {
+        continue;
+      }
+      // Mid-turn the pieces are redrawn roughly, and the lights wait.
+      baked.lights.visible = !this.drafting;
+      if (this.drafting || !baked.node.visible) {
+        continue;
+      }
+      for (const bulb of baked.bulbs) {
+        const glow = glowOf(still ? -1 : bulb.channel, at);
+        bulb.core.alpha = glow;
+        bulb.halo.alpha = glow * (0.34 + 0.4 * dark);
+      }
+    }
   }
 
   /** The sheet itself, its shadows and sunlight as the pieces stand now. */
@@ -1741,6 +2052,7 @@ export class CartoonRenderer {
     }
     this.maybeRebake(scale, frame.at);
     this.stepPieces(frame);
+    this.stepLights(frame.at);
     this.drawWeather(frame.at);
     const rigResolution = scale * this.dpr();
 
@@ -2106,6 +2418,10 @@ export class CartoonRenderer {
     const minute = Math.floor(local);
     if (minute !== this.clockMinute) {
       this.clockMinute = minute;
+      // A season turning while the office is open dresses it for the new one.
+      if (this.themePick === null) {
+        this.wearTheme(this.seasonsTheme());
+      }
       for (const baked of this.mounted) {
         if (baked.piece.name === 'clock') {
           moved.add(baked.key);
@@ -2139,7 +2455,12 @@ export class CartoonRenderer {
       this.weatherVersion = this.skyWeather.version;
       this.skyDrawnAt = now;
       this.sky = {
-        ...skyAt(now, this.skyClock.minutesAt(local), undefined, this.skyWeather.at(now)),
+        ...skyAt(
+          now,
+          this.skyClock.minutesAt(local),
+          this.skyClock.phaseAt(now),
+          this.skyWeather.at(now)
+        ),
         drift,
       };
       for (const baked of this.mounted) {
@@ -2322,6 +2643,39 @@ export class CartoonRenderer {
   }
 
   /**
+   * The pet under a sheet point, if the page lets pets be petted and no
+   * furniture stands in front of it there (`over`, what `pieceAt` found). A
+   * pet is hit wherever it is drawn, give or take `PET_REACH`.
+   */
+  private petAt(x: number, y: number, over: Baked | null): string | null {
+    if (!this.onPatPet || this.drafting) {
+      return null;
+    }
+    const near = [
+      [0, 0],
+      [PET_REACH, 0],
+      [-PET_REACH, 0],
+      [0, PET_REACH],
+      [0, -PET_REACH],
+    ];
+    let best: { id: string; z: number } | null = null;
+    for (const [id, sprite] of this.pets) {
+      const { root, rig } = sprite;
+      if (!root.visible || (best && root.zIndex < best.z)) {
+        continue;
+      }
+      if (near.some(([dx, dy]) => rig.hit(x + dx - root.x, y + dy - root.y))) {
+        best = { id, z: root.zIndex };
+      }
+    }
+    // Furniture drawn over the pet there hides it; a wall behind never does.
+    if (!best || (over && this.standing.includes(over) && over.node.zIndex > best.z)) {
+      return null;
+    }
+    return best.id;
+  }
+
+  /**
    * The actor whose bubble's close mark is under a sheet point, if any. The
    * mark is hit a little wider than it is drawn, and never smaller on the
    * screen than a fingertip, however far out the camera is.
@@ -2345,7 +2699,7 @@ export class CartoonRenderer {
   /**
    * What a tap does: a part that does one thing does it; any other part
    * opens its popover (its label, and its controls if it has several); the
-   * sprint board opens up close; the floor closes whatever is open.
+   * session board opens up close; the floor closes whatever is open.
    */
   private tap(e: PointerEvent): void {
     if (this.editor?.isOpen || this.usagePanel?.isOpen || this.contextPanel?.isOpen) {
@@ -2361,6 +2715,13 @@ export class CartoonRenderer {
       return;
     }
     const hit = this.pieceAt(x, y);
+    const pet = this.petAt(x, y, hit);
+    if (pet) {
+      this.closePopover();
+      this.onPatPet?.(pet);
+      this.hover(e);
+      return;
+    }
     const monitor = this.monitorAt(e, hit);
     if (monitor) {
       this.closePopover();
@@ -2401,7 +2762,7 @@ export class CartoonRenderer {
       this.hint?.hide();
       const board = normalizeBoard(this.store.wanted(hit.key).board ?? DEFAULT_BOARD);
       this.editingBoard = hit;
-      this.editor?.open(board);
+      this.editor?.open(board, this.sessions ?? sampleSessionBoard(this.calendar?.now() ?? 0));
     }
     this.hover(e);
   }
@@ -2478,6 +2839,14 @@ export class CartoonRenderer {
       return;
     }
     const hit = this.pieceAt(x, y);
+    const pet = this.petAt(x, y, hit);
+    if (pet) {
+      this.hovering = true;
+      const r = this.app.canvas.getBoundingClientRect();
+      const kind = this.pets.get(pet)?.rig.kind ?? 'cat';
+      this.hint?.show(PET_HINT[kind], e.clientX - r.left, e.clientY - r.top);
+      return;
+    }
     if (this.monitorAt(e, hit)) {
       this.hovering = true;
       const r = this.app.canvas.getBoundingClientRect();
@@ -2563,6 +2932,26 @@ export class CartoonRenderer {
     this.usagePanel?.update(report, options);
     for (const baked of this.mounted) {
       if (baked.piece.name === 'usageBoard') {
+        this.dirty.add(baked.key);
+      }
+    }
+  }
+
+  /**
+   * Every recorded session by stage, from the server (`/api/board`), or made
+   * up where there is none: the board in the room redraws when what it shows
+   * changes, and the board open up close follows along.
+   */
+  setSessionBoard(report: SessionBoardReport): void {
+    this.sessions = report;
+    this.editor?.setSessions(report);
+    const key = sessionBoardKey(report);
+    if (key === this.sessionsKey) {
+      return;
+    }
+    this.sessionsKey = key;
+    for (const baked of this.standing) {
+      if (baked.piece.name === 'mobileBoard') {
         this.dirty.add(baked.key);
       }
     }

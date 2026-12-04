@@ -9,6 +9,7 @@ import {
 } from '@agentopia/core';
 
 import { CartoonRenderer } from '../../renderer';
+import { activeTheme } from '../../theme';
 
 /**
  * The story harness: plays one scenario through the real Director + renderer,
@@ -274,8 +275,9 @@ export function mountStory(options: StoryOptions): HTMLElement {
     'position:relative;height:540px;border-radius:12px;overflow:hidden;background:#e9e2d3;';
   container.append(header, stage);
 
-  // As the app and the website draw it: paper and grid to the edges, framed on the office.
-  const renderer = new CartoonRenderer(undefined, { page: true });
+  // As the app and the website draw it: paper and grid to the edges, framed on
+  // the office, dressed in the theme picked in the toolbar.
+  const renderer = new CartoonRenderer(undefined, { page: true, theme: activeTheme() });
   let disposed = false;
   let wasConnected = false;
   const createdAt = performance.now();
@@ -292,6 +294,12 @@ export function mountStory(options: StoryOptions): HTMLElement {
       return;
     }
     const run = freshRun(options);
+    // With the pets on the floor, a click on one pets it, as on the real floor.
+    renderer.onPatPet = options.idleLife?.pets?.length
+      ? (id): void => {
+          run.director.pat(id);
+        }
+      : null;
     // Silent fast-forward to the window: frames still tick so walks happen.
     for (let t = 0; t <= window_.t0; t += STEP_MS) {
       run.clock.set(run.start + t);

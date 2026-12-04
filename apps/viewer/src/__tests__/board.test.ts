@@ -1,72 +1,24 @@
+import { BOARD_DAYS, emptySessionBoard, sessionBoard } from '@agentopia/core';
+
 import {
+  CHART_COLUMN,
   DEFAULT_BOARD,
-  addNote,
-  editNote,
-  moveNote,
+  ago,
+  chartPoints,
   normalizeBoard,
-  removeNote,
+  normalizeSessionBoard,
+  sampleSessionBoard,
+  sessionBoardKey,
   shownNotes,
   wipeBoard,
 } from '../board';
+import { mockSessionBoard } from '../mockSessions';
 
-const texts = (board: typeof DEFAULT_BOARD): string[][] =>
-  board.columns.map((col) => col.map((n) => n.text));
+const NOW = 1_800_000_000_000;
 
 describe('board', () => {
-  it('adds a note at the foot of a column, leaving the rest alone', () => {
-    const next = addNote(DEFAULT_BOARD, 1, 'Ship it');
-    expect(texts(next)[1]).toEqual([...texts(DEFAULT_BOARD)[1], 'Ship it']);
-    expect(texts(next)[0]).toEqual(texts(DEFAULT_BOARD)[0]);
-    expect(DEFAULT_BOARD.columns[1]).toHaveLength(3);
-  });
-
-  it('edits and removes a note in place', () => {
-    const edited = editNote(DEFAULT_BOARD, 0, 1, 'Faster search, really');
-    expect(texts(edited)[0][1]).toBe('Faster search, really');
-    const removed = removeNote(edited, 0, 0);
-    expect(texts(removed)[0][0]).toBe('Faster search, really');
-    expect(removed.columns[0]).toHaveLength(DEFAULT_BOARD.columns[0].length - 1);
-  });
-
-  it.each<
-    [string, { column: number; index: number }, { column: number; index: number }, string[][]]
-  >([
-    [
-      'moves a note to another column',
-      { column: 0, index: 0 },
-      { column: 3, index: 0 },
-      [['b'], [], [], ['a', 'c']],
-    ],
-    [
-      'appends when dropped past the end',
-      { column: 0, index: 0 },
-      { column: 3, index: 9 },
-      [['b'], [], [], ['c', 'a']],
-    ],
-    [
-      'reorders within a column',
-      { column: 0, index: 0 },
-      { column: 0, index: 2 },
-      [['b', 'a'], [], [], ['c']],
-    ],
-    [
-      'ignores a note that is not there',
-      { column: 2, index: 0 },
-      { column: 0, index: 0 },
-      [['a', 'b'], [], [], ['c']],
-    ],
-  ])('%s', (_name, from, to, expected) => {
-    const board = normalizeBoard({
-      title: 't',
-      columns: [[{ text: 'a' }, { text: 'b' }], [], [], [{ text: 'c' }]],
-    });
-    expect(texts(moveNote(board, from, to))).toEqual(expected);
-  });
-
-  it('wipes everything off', () => {
-    const wiped = wipeBoard();
-    expect(wiped).toMatchObject({ title: '', tag: '', chart: false, ink: null });
-    expect(wiped.columns.every((col) => col.length === 0)).toBe(true);
+  it('wipes the title, chart and marker off', () => {
+    expect(wipeBoard()).toEqual({ title: '', tag: '', chart: false, ink: null });
   });
 
   it.each<[string, unknown]>([
@@ -76,27 +28,121 @@ describe('board', () => {
     expect(normalizeBoard(raw)).toBe(DEFAULT_BOARD);
   });
 
-  it('repairs a damaged stored board without throwing', () => {
+  it('repairs a damaged stored board, and drops the sprint notes an old one kept', () => {
     const board = normalizeBoard({
       title: 42,
+      tag: 'ship it',
       columns: [[{ text: 'ok', color: 'red' }, null, 'junk'], 'nope'],
       chart: 'yes',
       ink: 'javascript:alert(1)',
     });
-    expect(board.title).toBe('');
-    expect(board.columns).toHaveLength(4);
-    expect(board.columns[0]).toEqual([{ text: 'ok', color: expect.stringMatching(/^#/) }]);
-    expect(board.chart).toBe(true);
-    expect(board.ink).toBeNull();
+    expect(board).toEqual({ title: '', tag: 'ship it', chart: true, ink: null });
   });
 
   it('shows no more notes than the drawn board has room for', () => {
-    let board = DEFAULT_BOARD;
-    for (let i = 0; i < 10; i++) {
-      board = addNote(board, 2, `n${i}`);
-    }
-    expect(shownNotes(board, 2)).toBe(4);
-    expect(shownNotes({ ...board, chart: false }, 2)).toBe(6);
-    expect(shownNotes(board, 1)).toBe(3);
+    const sessions = sampleSessionBoard(NOW);
+    const ended = 3;
+    expect(sessions.stages.ended.length).toBeGreaterThan(6);
+    expect(shownNotes(DEFAULT_BOARD, sessions, ended)).toBe(6);
+    expect(shownNotes(DEFAULT_BOARD, sessions, 0)).toBe(sessions.stages.working.length);
+    const crowded = { ...sessions, stages: { ...sessions.stages, idle: sessions.stages.ended } };
+    expect(shownNotes(DEFAULT_BOARD, crowded, CHART_COLUMN)).toBe(4);
+    expect(shownNotes({ ...DEFAULT_BOARD, chart: false }, crowded, CHART_COLUMN)).toBe(6);
+  });
+});
+
+describe('session board report', () => {
+  it('reads a report from the server as it came', () => {
+    const report = sampleSessionBoard(NOW);
+    expect(normalizeSessionBoard(JSON.parse(JSON.stringify(report)), 0)).toEqual(report);
+  });
+
+  it.each<[string, unknown]>([
+    ['nothing', null],
+    ['an error', { error: 'could not read sessions' }],
+  ])('reads %s as an empty board', (_name, raw) => {
+    expect(normalizeSessionBoard(raw, NOW)).toEqual(emptySessionBoard(NOW));
+  });
+
+  it('repairs a damaged report without throwing', () => {
+    const board = normalizeSessionBoard(
+      {
+        stages: { working: [{ bus: 'a', name: 7, at: 'x' }, null, { name: 'no bus' }] },
+        counts: { working: -3, ended: 12 },
+        days: [1, 2],
+      },
+      NOW
+    );
+    expect(board.stages.working).toEqual([{ bus: 'a', at: 0 }]);
+    expect(board.counts).toEqual({ working: 1, asking: 0, idle: 0, ended: 12, archived: 0 });
+    expect(board.days).toEqual(new Array(BOARD_DAYS).fill(0));
+  });
+
+  it('keys a report by what the room shows, not by when it was asked for', () => {
+    const report = sampleSessionBoard(NOW);
+    expect(sessionBoardKey({ ...report, at: NOW + 5000 })).toBe(sessionBoardKey(report));
+    const moved = {
+      ...report,
+      stages: { ...report.stages, working: report.stages.working.slice(1) },
+    };
+    expect(sessionBoardKey(moved)).not.toBe(sessionBoardKey(report));
+  });
+
+  it.each<[number, string]>([
+    [20_000, 'just now'],
+    [4 * 60_000, '4m ago'],
+    [3 * 3_600_000 + 5, '3h ago'],
+    [2 * 86_400_000, '2d ago'],
+  ])('says %ims ago as %s', (ms, text) => {
+    expect(ago(ms)).toBe(text);
+  });
+
+  it('charts a week from its quietest day to its busiest', () => {
+    expect(chartPoints([0, 2, 4])).toEqual([
+      [0, 0],
+      [0.5, 0.5],
+      [1, 1],
+    ]);
+    expect(chartPoints([0, 0])).toEqual([
+      [0, 0],
+      [1, 0],
+    ]);
+  });
+});
+
+describe('the demo board', () => {
+  it('puts each desk at work in its stage, over a week already ended', () => {
+    const board = mockSessionBoard(
+      [
+        {
+          slot: 0,
+          bus: 'a',
+          name: 'fix the build',
+          phase: 'working',
+          subagents: 0,
+          stress: 0,
+          lagMs: 0,
+          screenSince: 0,
+        },
+        {
+          slot: 1,
+          bus: 'b',
+          phase: 'awaiting_approval',
+          subagents: 0,
+          stress: 0,
+          lagMs: 0,
+          screenSince: 0,
+        },
+      ],
+      NOW
+    );
+    expect(board.stages.working.map((c) => c.bus)).toEqual(['a']);
+    expect(board.stages.asking.map((c) => c.bus)).toEqual(['b']);
+    expect(board.counts.ended + board.counts.archived).toBeGreaterThan(20);
+    expect(board.counts.archived).toBeGreaterThan(0);
+    expect(board.days.reduce((a, b) => a + b, 0)).toBeGreaterThan(20);
+    // Seeded: the same week every time.
+    expect(mockSessionBoard([], NOW)).toEqual(mockSessionBoard([], NOW));
+    expect(sessionBoard([], NOW).counts.ended).toBe(0);
   });
 });

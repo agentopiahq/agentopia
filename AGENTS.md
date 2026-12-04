@@ -115,7 +115,9 @@ by degrading rather than throwing, because hooks can be missed.
   Claude Code thread fires no hook and leaves the process running), so the floor stream
   only replays buses written within that window (`FLOOR_WINDOW_MS` in the server), and a
   desk can be cleared by hand: `Director.dismiss(bus, throughTs)` holds a session off the
-  floor until a newer event, which the viewer remembers across reloads. Replay and the scrubber are single-session on purpose.
+  floor until a newer event, which the viewer remembers across reloads. A bare resume
+  (`session.start` from `resume`: the desktop app reopening an old thread on a click) or
+  an end never seats a session off the floor; it takes a desk at its first real event. Replay and the scrubber are single-session on purpose.
 - **You are in the office.** One human avatar (`packages/core/src/human.ts`, reported in
   `OfficeFrame.human` with `role: 'human'`, drawn by the viewer's `humanRig.ts`) replaced
   the wall speaker: a prompt (`turn.user`) has the human say it, and `approval.request`
@@ -259,7 +261,7 @@ is run by hand: it turns pending changesets into a "Release v<version>" pull req
 (ordinary pushes to `main` never do), and dispatches Check and Storybook on it (a pull request pushed with `GITHUB_TOKEN`
 triggers no `pull_request` workflows). Merging that pull request (a push that bumps the CLI's version) starts the workflow on its own, which publishes `agentopiahq` (with npm provenance only while the repository is public, since npm rejects it from a private one; `yarn release`:
 build the CLI and viewer, then `changeset publish`, which runs `yarn npm publish`) and
-pushes the tag and creates the GitHub release. It needs the `NPM_TOKEN` repository secret. The CLI's version
+pushes the tag and creates the GitHub release. It signs in to npm by trusted publishing (OIDC from `release.yaml` in the `npm` environment, set on the package's npm settings page), so it needs no npm token; Yarn must stay at 4.10 or later for that. The CLI's version
 comes from its `package.json` (`src/version.ts`); never hand-edit either version.
 
 ## Testing conventions
@@ -289,6 +291,12 @@ comes from its `package.json` (`src/version.ts`); never hand-edit either version
 - When a React component file is long, separate subcomponents into their own component files.
 - After making a change, think about updating these docs, if applicable:
   - `AGENTS.md` (this file; `CLAUDE.md` only imports it)
-  - `ARCHITECTURE.md` (if the change affects architecture)
-  - `ROADMAP.md` (tick what the change finishes, or add what it leaves for later)
-  - `README.md` in relevant directories
+  - `ARCHITECTURE.md` (only if the change affects the overall design)
+  - `ROADMAP.md` (tick an item already on it that the change finishes)
+  - `README.md` in relevant directories (only for what a reader can't see from the code or
+    the app)
+- Don't update the design docs (`ARCHITECTURE.md`, the root `README.md`, `ROADMAP.md`) for
+  every feature. Don't add a feature to `ROADMAP.md` once it is built just to tick it off.
+  `ARCHITECTURE.md` is about the overall design, not every detail. A small, self-explanatory
+  change (a new toggle in the settings card, say) needs no explanation in a module
+  `README.md` either; most changes touch none of these docs.

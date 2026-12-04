@@ -1,5 +1,25 @@
 # agentopiahq
 
+## 0.5.0 - 2026-12-02
+
+### Minor Changes
+
+- [#114](https://github.com/agentopiahq/agentopia/pull/114) [`070ca6f`](https://github.com/agentopiahq/agentopia/commit/070ca6f59b1fb73b62c524b795bac72a29f86738) - The settings card has a theme. Pick "christmas" and the office is dressed for it: fairy lights flashing along the walls, a wreath in every window and on the door, a tree with presents by the bookshelf, poinsettias for plants, a Christmas sweater on every agent, a sweater for the dog, a Santa hat for the cat, and a sweater and a Santa hat for you. "none" takes it all down again. The choice is remembered. Until you pick one, the season picks it: the office dresses for Christmas all through December and goes back to plain in January, and the reset key beside the themes hands the choice back to the season.
+
+- [#108](https://github.com/agentopiahq/agentopia/pull/108) [`758557a`](https://github.com/agentopiahq/agentopia/commit/758557a8a04f13a72ab32c7d1b2dfc28275a0a3a) - The settings card can put the office's daylight on your own clock: pick "my clock" under the daylight bar and the sky outside keeps your local time, a day a day, under the real moon. "a day an hour" keeps the time-lapse, where the bar still sets the time by hand. The choice is remembered.
+
+- [#116](https://github.com/agentopiahq/agentopia/pull/116) [`47cb6f5`](https://github.com/agentopiahq/agentopia/commit/47cb6f5faeb3e2e75ff1d5ae896a00e467dba55e) - Pet the office cat and dog: click one and it stops to react. Mostly it loves it (a purr, a wag, a nuzzle, a roll over for a belly rub, hearts all round), but now and then it's grumpy about it or couldn't care less.
+
+- [#102](https://github.com/agentopiahq/agentopia/pull/102) [`eecb10e`](https://github.com/agentopiahq/agentopia/commit/eecb10e54d92fe6a443c5d268d061cf161fef6f8) - The agentopia plugin can now be installed from Claude Code itself: `/plugin install agentopia --marketplace agentopiahq/agentopia`. `agentopia start`, `install` and the `agentopia claude` wrapper treat that install as the plugin being in, so they no longer add a second copy, and `agentopia doctor` warns when both are installed.
+
+### Patch Changes
+
+- [#105](https://github.com/agentopiahq/agentopia/pull/105) [`91838e7`](https://github.com/agentopiahq/agentopia/commit/91838e754f517b903aa8d6ddf6e8ffba38ff1a26) - Desks no longer read "Local session (from a project)" or a name like "agentopia-a9". Until a session has a real title, its desk is named after the first thing you asked, and a name you give it with `/rename` wins. A prompt relayed from a desktop project thread is also shown as its words rather than its markup.
+
+- [#107](https://github.com/agentopiahq/agentopia/pull/107) [`6baa3af`](https://github.com/agentopiahq/agentopia/commit/6baa3af29fe2ca4598f09be42bc24cfc92e2be7a) - Old conversations no longer turn up at desks when the Claude desktop app reopens them. Clicking an old thread (or the app reopening threads on its own) resumes it without any work, and each of those used to seat a lead for five minutes; now a session takes a desk only once something happens in it.
+
+- [#112](https://github.com/agentopiahq/agentopia/pull/112) [`3845753`](https://github.com/agentopiahq/agentopia/commit/38457534e0544ea65290952f897d6918232a5e20) - Helpers now leave the office when their subagent finishes, even when the agent never says goodbye. Some subagents (the web fetcher, for one) fire no stop hook, so their helper used to stay at the desk for the rest of the session; agentopia now takes the subagent handing its report back as the end of its work.
+
 ## 0.4.0 - 2026-11-19
 
 ### Minor Changes

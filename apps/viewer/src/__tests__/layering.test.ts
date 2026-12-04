@@ -180,7 +180,7 @@ describe.each([
 /**
  * Every side of every object, all along it: an avatar standing just off its
  * near sides is drawn over it, and one just off its far sides is drawn under
- * it wherever the two overlap. The all-hands screen and the sprint board are
+ * it wherever the two overlap. The all-hands screen and the session board are
  * the wide, thin pieces a plain sort used to get wrong.
  */
 describe('layering round every object, from the home view', () => {
