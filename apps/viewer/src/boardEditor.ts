@@ -15,6 +15,7 @@ import {
 } from './board';
 import { FONT } from './kit/iso';
 import { MAT, SHEET } from './kit/palette';
+import { loadingDoodle } from './loadingDoodle';
 
 /**
  * The session board, up close. A click on the board in the office opens it
@@ -86,6 +87,8 @@ export class BoardEditor {
   private readonly tools = new Map<Tool, HTMLButtonElement>();
   private content: BoardContent = DEFAULT_BOARD;
   private sessions: SessionBoardReport = emptySessionBoard(0);
+  /** Shown over the columns while the sessions are still being read. */
+  private readonly reading: HTMLDivElement;
   private tool: Tool = 'notes';
   private inkDirty = false;
   private readonly onKey = (e: KeyboardEvent): void => {
@@ -174,6 +177,15 @@ export class BoardEditor {
       this.heads.push(label);
     });
 
+    // While the sessions are still being read, the board counts them up by hand.
+    this.reading = document.createElement('div');
+    css(
+      this.reading,
+      `position:absolute;left:0;right:0;top:${HEAD_H + 60}px;display:none;justify-content:center;`
+    );
+    this.reading.appendChild(loadingDoodle('reading sessions…', MARKERS.blue, 64));
+    this.board.appendChild(this.reading);
+
     // The chart of sessions a day, where the room's board has it, and a tab to rub it out.
     this.chart = document.createElement('div');
     const cx = MARGIN + CHART_COLUMN * colW + 18;
@@ -240,9 +252,10 @@ export class BoardEditor {
     return this.overlay.style.display !== 'none';
   }
 
-  open(content: BoardContent, sessions: SessionBoardReport): void {
+  open(content: BoardContent, sessions: SessionBoardReport, reading = false): void {
     this.overlay.style.display = 'flex';
     this.sessions = sessions;
+    this.reading.style.display = reading ? 'flex' : 'none';
     this.load(content, false);
     this.setTool('notes');
     this.fit();
@@ -261,9 +274,10 @@ export class BoardEditor {
     this.options.onClose();
   }
 
-  /** The sessions moved: their notes follow, wherever the board is open. */
-  setSessions(sessions: SessionBoardReport): void {
+  /** The sessions moved (or are still being read): their notes follow, wherever the board is open. */
+  setSessions(sessions: SessionBoardReport, reading = false): void {
     this.sessions = sessions;
+    this.reading.style.display = reading ? 'flex' : 'none';
     if (this.isOpen) {
       this.renderNotes();
       this.renderChart();

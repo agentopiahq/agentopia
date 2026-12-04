@@ -17,6 +17,7 @@ import { FONT, INK, Iso, Paint, V3, ellipse, lift, plane, roundRect } from '../k
 import { ACCENT, MAT, PAL, SHEET, mix } from '../kit/palette';
 import { NOON, Sky } from '../sky';
 import { drawSkyline, skyColors } from './skyline';
+import { tally } from './tally';
 import { OfficeObject, PieceState, box3, flag, frac } from './types';
 
 /**
@@ -43,6 +44,19 @@ export function marker(
     align,
   });
 }
+
+/**
+ * Where a board's "still reading" doodle is in its loop (`tally.ts`), from
+ * the piece's state: the office moves it on while the board waits for its
+ * first report; told nothing (the stories), it stands halfway through.
+ */
+export function loadingStep(state?: PieceState): number {
+  const step = state?.loading;
+  return typeof step === 'number' && Number.isFinite(step) ? step : 7;
+}
+
+/** Whether a board is waiting on its first report: the office says so in its state. */
+export const isLoading = (state?: PieceState): boolean => state?.loading !== undefined;
 
 /** A sticky note on a board, a little crooked, with two scribbled lines on it. */
 function sticky(
@@ -160,6 +174,11 @@ export const whiteboard: OfficeObject = {
             blue
           );
           const y2 = yy + 0.002;
+          if (isLoading(state)) {
+            // No sessions yet: the board counts them up by hand, in the middle of the columns.
+            marker(k, [-0.12, top - 0.42], y2, 'reading sessions…', 0.11, SHEET.lead, 'center');
+            tally(k, -0.32, top - 0.95, y2, 0.36, loadingStep(state), blue);
+          }
           // Each stage's newest sessions, as many as fit.
           SESSION_STAGES.forEach((stage, col) => {
             const cx = x0 + 0.12 + col * colW + colW / 2;

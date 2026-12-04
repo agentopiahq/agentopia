@@ -10,6 +10,7 @@ import {
   PetView,
   SessionBoardReport,
   UsageReport,
+  emptySessionBoard,
 } from '@agentopia/core';
 import {
   Application,
@@ -69,6 +70,7 @@ import { CLUTTER_TONES, TerminalRect, clutterFor, terminalRect } from './monitor
 import { MONITOR_SCREEN, OBJECTS, chairPose } from './objects';
 import { drawObject, measure, partsFor, worldBox } from './objects/bake';
 import { AVATAR, PETS } from './objects/scale';
+import { tallyStep } from './objects/tally';
 import { ObjectPart, PieceState } from './objects/types';
 import { BLIND_DOWN as BLIND_DEFAULT, WINDOW, WINDOW_SPAN, blindZ } from './objects/wall';
 import { Rect, rectTouchesPolygon } from './overlap';
@@ -1054,6 +1056,10 @@ export class CartoonRenderer {
   /** Every session by stage, for the session board; unset, its authored afternoon (stories). */
   private sessions: SessionBoardReport | undefined = undefined;
   private sessionsKey = '';
+  /** Whether the session board is still waiting on its first report. */
+  private sessionsReading = false;
+  /** Where the boards' "still reading" doodle is in its loop (`tally.ts`). */
+  private loadingStep = 0;
   /** The piece the popover is open on, and the piece under the pointer. */
   private open: Baked | null = null;
   private hovering = false;
@@ -1607,7 +1613,8 @@ export class CartoonRenderer {
     const key = pieceKey(piece);
     const state = this.store.get(key);
     if (piece.name === 'mobileBoard') {
-      return { ...state, inkImage: this.inkImages.get(key), sessions: this.sessions };
+      const loading = this.sessionsReading ? { loading: this.loadingStep } : {};
+      return { ...state, inkImage: this.inkImages.get(key), sessions: this.sessions, ...loading };
     }
     if (piece.name === 'clock') {
       return { ...state, minutes: this.clockMinute };
@@ -1616,7 +1623,8 @@ export class CartoonRenderer {
       return { ...state, sky: this.sky };
     }
     if (piece.name === 'usageBoard' && this.usage !== undefined) {
-      return { ...state, usage: this.usage };
+      const loading = this.usage === 'reading' ? { loading: this.loadingStep } : {};
+      return { ...state, usage: this.usage, ...loading };
     }
     const chair = this.chairPoses.get(key);
     if (chair) {
@@ -2433,6 +2441,7 @@ export class CartoonRenderer {
     // runs a day an hour on the same local minutes, so it moves on in steps
     // of a few seconds.
     const now = this.wallClock?.now() ?? frame.at;
+    this.stepLoading(now, moved);
     const local = minutesOfDay(now);
     const minute = Math.floor(local);
     if (minute !== this.clockMinute) {
@@ -2781,7 +2790,11 @@ export class CartoonRenderer {
       this.hint?.hide();
       const board = normalizeBoard(this.store.wanted(hit.key).board ?? DEFAULT_BOARD);
       this.editingBoard = hit;
-      this.editor?.open(board, this.sessions ?? sampleSessionBoard(this.calendar?.now() ?? 0));
+      this.editor?.open(
+        board,
+        this.sessions ?? sampleSessionBoard(this.calendar?.now() ?? 0),
+        this.sessionsReading
+      );
     }
     this.hover(e);
   }
@@ -2957,14 +2970,44 @@ export class CartoonRenderer {
   }
 
   /**
+   * While a board waits on its first report, move its doodle on a step when
+   * one is due: the board is redrawn a few times a second, like a flip book.
+   */
+  private stepLoading(now: number, moved: Set<string>): void {
+    const usage = this.usage === 'reading';
+    if (!usage && !this.sessionsReading) {
+      return;
+    }
+    const step = tallyStep(now);
+    if (step === this.loadingStep) {
+      return;
+    }
+    this.loadingStep = step;
+    for (const baked of [...this.standing, ...this.mounted]) {
+      const name = baked.piece.name;
+      if ((usage && name === 'usageBoard') || (this.sessionsReading && name === 'mobileBoard')) {
+        moved.add(baked.key);
+      }
+    }
+  }
+
+  /**
    * Every recorded session by stage, from the server (`/api/board`), or made
    * up where there is none: the board in the room redraws when what it shows
-   * changes, and the board open up close follows along.
+   * changes, and the board open up close follows along. `reading` until the
+   * first report lands: the board counts on its fingers meanwhile.
    */
-  setSessionBoard(report: SessionBoardReport): void {
+  setSessionBoard(next: SessionBoardReport | 'reading'): void {
+    const reading = next === 'reading';
+    const report = reading ? emptySessionBoard(this.calendar?.now() ?? 0) : next;
+    const changed = reading !== this.sessionsReading;
+    this.sessionsReading = reading;
     this.sessions = report;
-    this.editor?.setSessions(report);
+    this.editor?.setSessions(report, reading);
     const key = sessionBoardKey(report);
+    if (changed) {
+      this.sessionsKey = '';
+    }
     if (key === this.sessionsKey) {
       return;
     }
