@@ -823,6 +823,41 @@ describe('Director reopened sessions', () => {
     expect(director.frame().desks.map((d) => d.bus)).toEqual(['old']);
   });
 
+  it.each(['reconstruct', 'ingest'] as const)(
+    'leaves a session compacted between turns off the floor (%s)',
+    (how) => {
+      seq = 0;
+      const clock = manualClock(5000);
+      const director = new Director({ clock, rng: seededRng(7) });
+      director[how](ev('context.compact', { ts: 1000 }, 'old'));
+      director[how](ev('worker.stop', { ts: 1500, worker: 'summarizer' }, 'old'));
+
+      const frame = run(director, clock, 1000);
+      expect(frame.desks).toEqual([]);
+      expect(frame.actors).toEqual([]);
+    }
+  );
+
+  it('does not call a desk back when its finished session compacts', () => {
+    const { director, clock } = setup();
+    director.ingest(ev('turn.stop', { ts: 1500 }));
+    until(director, clock, (f) => f.desks.length === 0, IDLE_LEAVE_MS + walkMs(20000));
+
+    director.ingest(ev('context.compact', { ts: clock.now() }));
+    director.ingest(ev('worker.stop', { ts: clock.now(), worker: 'summarizer' }));
+    expect(run(director, clock, 1000).desks).toEqual([]);
+  });
+
+  it('shows a desk that compacts between turns waiting on you again after', () => {
+    const { director, clock } = setup();
+    director.ingest(ev('turn.stop', { ts: 1500 }));
+    director.ingest(ev('context.compact', { ts: 2000 }));
+    expect(run(director, clock, 500).desks[0].phase).toBe('compacting');
+
+    director.ingest(ev('worker.stop', { ts: 2500, worker: 'summarizer' }));
+    expect(run(director, clock, 500).desks[0].phase).toBe('waiting_on_user');
+  });
+
   it.each([
     ['ended', false],
     ['ended and was opened again', true],

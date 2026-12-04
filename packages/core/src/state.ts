@@ -81,6 +81,13 @@ export interface SessionState {
   startedAt?: number;
   lastEventAt?: number;
   phase: SessionPhase;
+  /**
+   * While compacting, the phase to go back to when it is done. Claude Code
+   * also compacts a conversation between turns, and then says it has finished
+   * only by its summarizer stopping (no `PostCompact`, no `SessionStart` from
+   * "compact"): the session goes back to waiting on you, not to work.
+   */
+  beforeCompact?: SessionPhase;
   workers: Record<string, Worker>;
   tasks: Task[];
   counters: SessionCounters;
@@ -169,6 +176,12 @@ export function deskName(state: SessionState): string | undefined {
   return state.name ?? state.prompt;
 }
 
+/** Done compacting: on to `phase`, with nothing left to go back to. */
+function compacted(state: SessionState, phase: SessionPhase): SessionState {
+  const { beforeCompact: _done, ...rest } = state;
+  return { ...rest, phase };
+}
+
 /**
  * The per-session reducer. Pure, total, and tolerant of a missing event —
  * hooks can be dropped, and the office should degrade rather than throw.
@@ -233,6 +246,11 @@ export function reduce(state: SessionState, event: AgentopiaEvent): SessionState
       return { ...base, phase: 'working', workers: withWorker(base, event) };
 
     case 'worker.stop':
+      // A stop from a worker never seen to start, mid-compaction, is the
+      // summarizer handing back the summary: the compaction is over.
+      if (base.phase === 'compacting' && !base.workers[event.worker]) {
+        return compacted(base, base.beforeCompact ?? 'working');
+      }
       return { ...base, workers: withoutWorker(base, event.worker) };
 
     case 'tool.start': {
@@ -293,11 +311,12 @@ export function reduce(state: SessionState, event: AgentopiaEvent): SessionState
       return {
         ...base,
         phase: 'compacting',
+        beforeCompact: base.phase === 'compacting' ? base.beforeCompact : base.phase,
         counters: { ...base.counters, compactions: base.counters.compactions + 1 },
       };
 
     case 'context.compacted':
-      return { ...base, phase: 'working' };
+      return compacted(base, 'working');
 
     case 'task.created': {
       const id = String(event.meta?.taskId ?? event.tool?.detail ?? base.tasks.length);
