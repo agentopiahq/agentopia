@@ -435,13 +435,21 @@ function reopened(event: AgentopiaEvent): boolean {
 }
 
 /**
- * Opening or closing a conversation, with no work in it: neither brings a
- * session that is off the floor onto it. The desktop app ends its resumed
- * threads in a batch when it quits, and each would otherwise walk in only to
- * walk straight out again.
+ * Housekeeping, with no work in it: opening or closing a conversation,
+ * compacting it, or a helper stopping. None brings a session that is off the
+ * floor onto it. The desktop app ends its resumed threads in a batch when it
+ * quits, and compacts a finished thread between turns (the compaction and its
+ * summarizer stopping are all that fire), and each would otherwise walk in
+ * only to walk straight out again.
  */
 function bookkeeping(event: AgentopiaEvent): boolean {
-  return reopened(event) || event.kind === 'session.end';
+  return (
+    reopened(event) ||
+    event.kind === 'session.end' ||
+    event.kind === 'context.compact' ||
+    event.kind === 'context.compacted' ||
+    event.kind === 'worker.stop'
+  );
 }
 
 /** With idle life on, a lead quiet this long between turns gets up to do something. */
