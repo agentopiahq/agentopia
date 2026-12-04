@@ -27,7 +27,7 @@ concurrency:
 permissions:
   contents: write # push the version branch, tags and releases
   pull-requests: write # open the "Release v<version>" pull request
-  id-token: write # npm provenance, once the repository is public
+  id-token: write # npm trusted publishing (OIDC) and provenance
   actions: write # dispatch Check and Storybook on the version pull request
 
 env:
@@ -100,9 +100,14 @@ jobs:
           # Version headings are dated (scripts/changelogs.mjs) in the
           # maintainer's time zone, not the runner's UTC.
           TZ: America/Los_Angeles
-          # Changesets publishes with `yarn npm publish`, which reads its token
-          # from YARN_NPM_AUTH_TOKEN, not from .npmrc.
-          YARN_NPM_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          # Changesets publishes with `yarn npm publish`, which signs in by npm
+          # trusted publishing: with no token configured, Yarn (4.10 and later)
+          # trades this job's GitHub OIDC token for a short-lived npm one. npm
+          # only grants it to the trusted publisher set on the package's
+          # settings page (this repository and this workflow file, no
+          # environment), so no NPM_TOKEN secret is needed. Yarn only tries
+          # OIDC with CI set (see env above), and a token set here
+          # (YARN_NPM_AUTH_TOKEN) would take precedence over it.
           YARN_NPM_PUBLISH_REGISTRY: https://registry.npmjs.org
           # npm only accepts provenance from a public source repository, and
           # rejects the whole publish otherwise. Sign it whenever this one is

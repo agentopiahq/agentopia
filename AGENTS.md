@@ -261,7 +261,7 @@ is run by hand: it turns pending changesets into a "Release v<version>" pull req
 (ordinary pushes to `main` never do), and dispatches Check and Storybook on it (a pull request pushed with `GITHUB_TOKEN`
 triggers no `pull_request` workflows). Merging that pull request (a push that bumps the CLI's version) starts the workflow on its own, which publishes `agentopiahq` (with npm provenance only while the repository is public, since npm rejects it from a private one; `yarn release`:
 build the CLI and viewer, then `changeset publish`, which runs `yarn npm publish`) and
-pushes the tag and creates the GitHub release. It needs the `NPM_TOKEN` repository secret. The CLI's version
+pushes the tag and creates the GitHub release. It signs in to npm by trusted publishing (OIDC from `release.yaml`, set on the package's npm settings page), so it needs no npm token; Yarn must stay at 4.10 or later for that. The CLI's version
 comes from its `package.json` (`src/version.ts`); never hand-edit either version.
 
 ## Testing conventions
