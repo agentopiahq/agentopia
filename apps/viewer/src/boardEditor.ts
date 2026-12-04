@@ -12,7 +12,6 @@ import {
   ago,
   chartPoints,
   noteText,
-  wipeBoard,
 } from './board';
 import { FONT } from './kit/iso';
 import { MAT, SHEET } from './kit/palette';
@@ -24,7 +23,7 @@ import { MAT, SHEET } from './kit/palette';
  * the sessions themselves, so they move on their own as the office's report
  * comes in (`setSessions`) and cannot be edited; the rest is yours: edit the
  * title and the aside, draw on it with the tray's three markers, rub marker
- * out with the eraser, rub out the chart, or wipe it all.
+ * out with the eraser or clear it all, rub out the chart, or reset the lot.
  *
  * The board is laid out at the same proportions as the one in the room, so
  * marker drawn here lands in the same place there. Every change is handed to
@@ -217,18 +216,19 @@ export class BoardEditor {
       return b;
     };
     tray.append(
-      tool('notes', '✎ title', 'Edit the title and the aside, and read the notes'),
+      tool('notes', '↖ pointer', 'Put the marker down: click the title or the aside to edit it'),
       tool('blue', '● blue', 'Draw in blue marker', MARKERS.blue),
       tool('red', '● red', 'Draw in red marker', MARKERS.red),
       tool('green', '● green', 'Draw in green marker', MARKERS.green),
       tool('eraser', '▭ eraser', 'Rub out marker'),
-      button('wipe marker', 'Rub out every marker stroke', () => {
+      button('clear drawing', 'Rub out everything drawn in marker', () => {
         this.clearInk();
         this.content = { ...this.content, ink: null };
         this.changed();
       }),
-      button('wipe board', 'Wipe the title, chart and marker off', () => this.load(wipeBoard())),
-      button('reset', 'Put the board back as it was', () => this.load(DEFAULT_BOARD)),
+      button('reset', 'Put the title, aside and chart back, and clear the drawing', () =>
+        this.load(DEFAULT_BOARD)
+      ),
       button('done', 'Close the board', () => this.close())
     );
     this.frame.append(rim, tray);
@@ -319,9 +319,20 @@ export class BoardEditor {
     el.spellcheck = false;
     css(
       el,
-      `position:absolute;top:14px;${align}:${MARGIN + 6}px;max-width:45%;min-width:40px;` +
-        `font:700 ${size}px/1.2 ${FONT.hand};color:${color};outline:none;white-space:nowrap;overflow:hidden;`
+      `position:absolute;top:14px;${align}:${MARGIN + 6}px;max-width:45%;min-width:40px;min-height:1.2em;` +
+        `font:700 ${size}px/1.2 ${FONT.hand};color:${color};outline:none;white-space:nowrap;overflow:hidden;` +
+        `cursor:text;border-radius:4px;`
     );
+    el.title = `Click to edit the ${label.toLowerCase()}`;
+    // Outlined under the pointer and while typing, so it reads as something to click and type in.
+    const ring = (on: boolean): void => {
+      el.style.outline =
+        on || document.activeElement === el ? `1.5px dashed ${SHEET.lead}` : 'none';
+    };
+    el.addEventListener('mouseenter', () => ring(true));
+    el.addEventListener('mouseleave', () => ring(false));
+    el.addEventListener('focus', () => ring(true));
+    el.addEventListener('blur', () => ring(false));
     el.addEventListener('input', () => onInput(el.textContent ?? ''));
     el.addEventListener('keydown', (e) => {
       if (e.key === 'Enter') {

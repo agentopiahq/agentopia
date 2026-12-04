@@ -108,7 +108,7 @@ asking, idle, ended, archived; core's `sessionBoard`; archived is read from the 
 records by the CLI's `desktopArchive.ts`, as no hook fires for it), from the server's `/api/board` (polled every five
 seconds by `src/board.ts`), with a week of sessions a day charted at the idle column's foot; it
 opens up close (`src/boardEditor.ts`) to read every note, edit the title, draw in the tray's
-three markers, rub out with the eraser, or wipe it. The usage board over the print corner
+three markers, rub out with the eraser, or clear it. The usage board over the print corner
 (`src/objects/usageBoard.ts`) shows today's API-rate cost, the last seven days as marker
 bars and today's spend by agent on sticky notes, from the server's `/api/usage` (polled every
 minute by `src/usage.ts`); a click opens the ledger (`src/usagePanel.ts`): daily, weekly or
