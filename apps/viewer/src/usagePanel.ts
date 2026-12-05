@@ -2,6 +2,7 @@ import type { UsagePeriod, UsageProjectRow, UsageReport, UsageRow } from '@agent
 
 import { FONT } from './kit/iso';
 import { MAT, SHEET } from './kit/palette';
+import { loadingDoodle } from './loadingDoodle';
 import { UsageDimension, UsageView, money, tokens } from './usage';
 
 /**
@@ -258,10 +259,16 @@ export class UsagePanel {
         ' on this machine';
     const periods = this.periods();
     if (!this.report || periods.length === 0) {
-      const note =
-        this.status === 'none'
-          ? 'This office has no usage to show: it is not reading any transcripts.'
-          : "Adding up your agents' usage… the first read takes a few seconds.";
+      if (this.status === 'reading') {
+        const doodle = loadingDoodle(
+          "Adding up your agents' usage… the first read takes a few seconds.",
+          MAT.cobalt.d
+        );
+        doodle.style.margin = '36px 0';
+        this.body.replaceChildren(doodle);
+        return;
+      }
+      const note = 'This office has no usage to show: it is not reading any transcripts.';
       this.body.innerHTML = `<p style="font:400 22px/1.4 ${HAND};color:${SHEET.lead};margin:24px 0;">${note}</p>`;
       return;
     }

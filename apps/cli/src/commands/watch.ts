@@ -116,7 +116,12 @@ export async function watchSession(options: WatchOptions): Promise<number> {
 
   const detached = process.env.AGENTOPIA_DETACHED === '1';
   const stamp = (): string => (detached ? `[${new Date().toISOString()}] ` : '');
-  let running = await startOfficeServer({ viewerDist, port: options.port, busOverride });
+  let running = await startOfficeServer({
+    viewerDist,
+    port: options.port,
+    busOverride,
+    warm: !sessionId,
+  });
   const replayParam = options.replay ? '&replay' : '';
   const url = sessionId ? `${running.url}/?session=${sessionId}${replayParam}` : `${running.url}/`;
   if (detached) {
@@ -189,7 +194,7 @@ export async function watchSession(options: WatchOptions): Promise<number> {
             `${stamp()}agentopia ${version} did not start; staying on ${VERSION}. ` +
               'It will not be tried again.\n'
           );
-          running = await startOfficeServer({ viewerDist, port, busOverride });
+          running = await startOfficeServer({ viewerDist, port, busOverride, warm: !sessionId });
           record();
           return false;
         },
