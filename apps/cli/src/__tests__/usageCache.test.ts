@@ -9,7 +9,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 
 import { RecordedBoard } from '../board';
 import { busPath } from '../paths';
@@ -120,6 +120,7 @@ describe('usage snapshots', () => {
         fast: true,
       },
     ],
+    sources: [['/t/sid-1.jsonl'], ['/t/sid-1.jsonl', '/t/sid-2.jsonl']],
     titles: [['sid-1', 'Fix the build']],
     cwds: [['sid-1', '/Users/me/git/demo']],
     files: [{ path: '/t/sid-1.jsonl', offset: 120, tail: 'YWJj' }],
@@ -188,12 +189,46 @@ describe('usage kept between runs', () => {
     expect(day.projects.flatMap((p) => p.sessions).map((s) => s.label)).toEqual(['Fix the build']);
   });
 
-  it('reads a transcript rewritten since again, counting each response once', async () => {
+  it('reads a transcript rewritten since again, counting only what it says now', async () => {
     const cache = new FileUsageCache(join(dir, 'cache'));
-    writeFileSync(transcript, assistant('a', 'sid-1'));
+    writeFileSync(transcript, assistant('a', 'sid-1') + assistant('b', 'sid-1'));
     await run(cache);
-    writeFileSync(transcript, assistant('a', 'sid-1') + assistant('c', 'sid-1'));
-    expect((await run(cache)).requests).toBe(2);
+    writeFileSync(
+      transcript,
+      assistant('a', 'sid-1') + assistant('c', 'sid-1') + assistant('d', 'sid-1')
+    );
+    expect((await run(cache)).requests).toBe(3);
+  });
+
+  it('drops a deleted transcript, keeping what another transcript also holds', async () => {
+    const cache = new FileUsageCache(join(dir, 'cache'));
+    // A resumed session copies the old one's lines into its own transcript.
+    const resumed = join(dirname(transcript), 'sid-2.jsonl');
+    writeFileSync(transcript, assistant('a', 'sid-1') + assistant('b', 'sid-1'));
+    writeFileSync(resumed, assistant('a', 'sid-1') + assistant('c', 'sid-2'));
+    const usage = new OfficeUsage(
+      [new ClaudeCodeUsage([root], async () => undefined)],
+      undefined,
+      0,
+      cache
+    );
+    const today = async () => (await usage.report(Date.now())).days.at(-1)!;
+    expect((await today()).requests).toBe(3);
+
+    rmSync(transcript);
+    // In the same run, and in the next one from what was kept.
+    expect((await today()).requests).toBe(2);
+    const day = await run(cache);
+    expect(day.requests).toBe(2);
+    expect(
+      day.projects
+        .flatMap((p) => p.sessions)
+        .map((s) => s.id)
+        .sort()
+    ).toEqual(['claude:sid-1', 'claude:sid-2']);
+
+    rmSync(resumed);
+    expect((await run(cache)).requests).toBe(0);
   });
 });
 

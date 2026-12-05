@@ -17,7 +17,9 @@ import { FollowedPlace } from './follow';
  * day is added up in whatever time zone the office is in now. A transcript
  * that grows is read on from where it was left; one that shrank or was
  * rewritten (its last bytes read are not where they were) is read again
- * whole, its responses counted once by their keys.
+ * whole, forgetting what it said first. A transcript deleted since (Claude
+ * Code's cleanup) takes its responses with it, so the ledger always counts
+ * the sessions on disk, no more and no fewer.
  *
  * A cache from another version of agentopia, or of this file's shape, is
  * passed over and the records read afresh: a new version may read lines
@@ -27,6 +29,8 @@ import { FollowedPlace } from './follow';
 /** What a reader keeps between runs. */
 export interface UsageSnapshot {
   entries: UsageEntry[];
+  /** The files each entry was read from, by entry. */
+  sources: string[][];
   /** Sessions' names, by session. */
   titles: Array<[string, string]>;
   /** The directory each session was first seen in. */
@@ -40,12 +44,13 @@ export interface UsageCache {
   save(harness: string, snapshot: UsageSnapshot): Promise<void>;
 }
 
-const SCHEMA = 1;
+const SCHEMA = 2;
 
 /**
  * An entry as kept: `[key, ts, session, agent, model, cwd, input, output,
- * cacheWrite5m, cacheWrite1h, cacheRead, fast]`, the four strings that repeat
- * as indexes into the file's `strings` (cwd -1 for none).
+ * cacheWrite5m, cacheWrite1h, cacheRead, fast, sources]`, the strings that
+ * repeat (and the paths of the files it was read from) as indexes into the
+ * file's `strings` (cwd -1 for none).
  */
 type Row = [
   string,
@@ -60,6 +65,7 @@ type Row = [
   number,
   number,
   0 | 1,
+  number[],
 ];
 
 interface CacheFile {
@@ -86,7 +92,7 @@ export function encodeSnapshot(harness: string, snapshot: UsageSnapshot): CacheF
     }
     return i;
   };
-  const entries = snapshot.entries.map((e): Row => {
+  const entries = snapshot.entries.map((e, i): Row => {
     const t = e.tokens;
     return [
       e.key,
@@ -101,6 +107,7 @@ export function encodeSnapshot(harness: string, snapshot: UsageSnapshot): CacheF
       t.cacheWrite1h,
       t.cacheRead,
       e.fast ? 1 : 0,
+      (snapshot.sources[i] ?? []).map(id),
     ];
   });
   return {
@@ -154,17 +161,26 @@ export function decodeSnapshot(harness: string, raw: unknown): UsageSnapshot | n
   const str = (i: unknown): string | undefined =>
     typeof i === 'number' ? (strings[i] as string | undefined) : undefined;
   const entries: UsageEntry[] = [];
+  const sources: string[][] = [];
   for (const row of file.entries) {
-    if (!Array.isArray(row) || row.length !== 12) {
+    if (!Array.isArray(row) || row.length !== 13) {
       return null;
     }
-    const [key, ts, s, a, m, c, input, output, w5, w1h, read, fast] = row;
+    const [key, ts, s, a, m, c, input, output, w5, w1h, read, fast, from] = row;
     const session = str(s);
     const model = str(m);
     const counts = [ts, input, output, w5, w1h, read];
-    if (typeof key !== 'string' || !session || !model || !counts.every(Number.isFinite)) {
+    const paths = Array.isArray(from) ? from.map(str) : [];
+    if (
+      typeof key !== 'string' ||
+      !session ||
+      !model ||
+      !counts.every(Number.isFinite) ||
+      !paths.every((p): p is string => p !== undefined)
+    ) {
       return null;
     }
+    sources.push(paths as string[]);
     const cwd = c === -1 ? undefined : str(c);
     entries.push({
       harness,
@@ -178,7 +194,7 @@ export function decodeSnapshot(harness: string, raw: unknown): UsageSnapshot | n
       ...(cwd !== undefined ? { cwd } : {}),
     });
   }
-  return { entries, titles: file.titles, cwds: file.cwds, files: file.files };
+  return { entries, sources, titles: file.titles, cwds: file.cwds, files: file.files };
 }
 
 /** Snapshots kept as files, one per harness: `~/.agentopia/cache/usage-<harness>.json`. */

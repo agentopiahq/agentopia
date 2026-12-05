@@ -5,6 +5,7 @@ import {
   UsageReport,
   buildUsageReport,
 } from '@agentopia/core';
+import { stat } from 'node:fs/promises';
 import { basename } from 'node:path';
 
 import { UsageCache, UsageSnapshot } from './cache';
@@ -60,6 +61,13 @@ export interface UsageFile {
 export abstract class JsonlUsageReader implements UsageReader {
   private follower = new JsonlFollower();
   private byKey = new Map<string, UsageEntry>();
+  /**
+   * Which files each response was read from (a resumed session copies
+   * earlier lines into its new transcript, so some are in several), and the
+   * other way round: a response is forgotten once no file on disk has it.
+   */
+  private sources = new Map<string, string[]>();
+  private byFile = new Map<string, Set<string>>();
   private titles = new Map<string, string>();
   private cwds = new Map<string, string>();
   /** Names found elsewhere, looked up once per session (undefined: none). */
@@ -103,8 +111,10 @@ export abstract class JsonlUsageReader implements UsageReader {
   }
 
   snapshot(): UsageSnapshot {
+    const entries = [...this.byKey.values()];
     return {
-      entries: [...this.byKey.values()],
+      entries,
+      sources: entries.map((e) => this.sources.get(e.key) ?? []),
       titles: [...this.titles],
       cwds: [...this.cwds],
       files: this.follower.places(),
@@ -112,9 +122,12 @@ export abstract class JsonlUsageReader implements UsageReader {
   }
 
   restore(snapshot: UsageSnapshot): void {
-    for (const entry of snapshot.entries) {
+    snapshot.entries.forEach((entry, i) => {
       this.byKey.set(entry.key, entry);
-    }
+      for (const path of snapshot.sources[i] ?? []) {
+        this.source(entry.key, path);
+      }
+    });
     this.titles = new Map(snapshot.titles);
     this.cwds = new Map(snapshot.cwds);
     this.follower.restore(snapshot.files);
@@ -130,8 +143,23 @@ export abstract class JsonlUsageReader implements UsageReader {
 
   private async read(): Promise<void> {
     try {
+      const listed = new Set<string>();
       for await (const file of this.files()) {
-        await this.follower.follow(file.path, (line) => this.take(line, file.context));
+        listed.add(file.path);
+        await this.follower.follow(
+          file.path,
+          (line) => this.take(line, file.context, file.path),
+          () => this.drop(file.path)
+        );
+      }
+      // A transcript deleted (Claude Code's cleanup, say) takes its responses
+      // with it, so the ledger never counts a session that is no longer there.
+      // Only one that is really gone: a listing that failed proves nothing.
+      for (const path of new Set([...this.byFile.keys(), ...this.follower.paths()])) {
+        if (!listed.has(path) && !(await exists(path))) {
+          this.drop(path);
+          this.follower.forget(path);
+        }
       }
       for (const entry of this.byKey.values()) {
         const id = entry.session;
@@ -144,10 +172,41 @@ export abstract class JsonlUsageReader implements UsageReader {
     }
   }
 
-  private take(line: string, context: UsageLineContext | undefined): void {
+  /** Note that a response was read from a file. */
+  private source(key: string, path: string): void {
+    const paths = this.sources.get(key);
+    if (!paths) {
+      this.sources.set(key, [path]);
+    } else if (!paths.includes(path)) {
+      paths.push(path);
+    }
+    let keys = this.byFile.get(path);
+    if (!keys) {
+      keys = new Set();
+      this.byFile.set(path, keys);
+    }
+    keys.add(key);
+  }
+
+  /** Forget what a file said: each response it held goes, unless another file holds it too. */
+  private drop(path: string): void {
+    for (const key of this.byFile.get(path) ?? []) {
+      const rest = (this.sources.get(key) ?? []).filter((p) => p !== path);
+      if (rest.length > 0) {
+        this.sources.set(key, rest);
+      } else {
+        this.sources.delete(key);
+        this.byKey.delete(key);
+      }
+    }
+    this.byFile.delete(path);
+  }
+
+  private take(line: string, context: UsageLineContext | undefined, path: string): void {
     const fact = this.adapter.read(line, context);
     if (fact?.kind === 'usage') {
       const { entry } = fact;
+      this.source(entry.key, path);
       if (entry.cwd && !this.cwds.has(entry.session)) {
         this.cwds.set(entry.session, entry.cwd);
       }
@@ -159,6 +218,16 @@ export abstract class JsonlUsageReader implements UsageReader {
     } else if (fact?.kind === 'title') {
       this.titles.set(fact.session, fact.title);
     }
+  }
+}
+
+async function exists(path: string): Promise<boolean> {
+  try {
+    await stat(path);
+    return true;
+  } catch (err) {
+    // Only a file that is not there is gone; one that cannot be read now may be back.
+    return (err as NodeJS.ErrnoException).code !== 'ENOENT';
   }
 }
 

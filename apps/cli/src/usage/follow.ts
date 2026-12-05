@@ -64,6 +64,16 @@ export class JsonlFollower {
     return total;
   }
 
+  /** Every file followed so far. */
+  paths(): string[] {
+    return [...this.files.keys()];
+  }
+
+  /** Stop following a file (gone): if it comes back, it is read from the start. */
+  forget(path: string): void {
+    this.files.delete(path);
+  }
+
   /** Carry on from places kept before; a file whose kept tail is gone is read again from the start. */
   restore(places: readonly FollowedPlace[]): void {
     for (const place of places) {
@@ -74,8 +84,17 @@ export class JsonlFollower {
     }
   }
 
-  /** Hand every complete line appended to `path` since the last call to `onLine`. Never throws. */
-  async follow(path: string, onLine: (line: string) => void): Promise<void> {
+  /**
+   * Hand every complete line appended to `path` since the last call to
+   * `onLine`. A file read before that has since shrunk or been rewritten is
+   * read again from the start, and `onRestart` is told first, so what was
+   * read from it can be forgotten. Never throws.
+   */
+  async follow(
+    path: string,
+    onLine: (line: string) => void,
+    onRestart?: () => void
+  ): Promise<void> {
     let followed = this.files.get(path);
     if (!followed) {
       followed = { offset: 0, rest: EMPTY, tail: EMPTY };
@@ -89,6 +108,7 @@ export class JsonlFollower {
     }
     if (size < followed.offset) {
       reset(followed);
+      onRestart?.();
     }
     if (size === followed.offset && !followed.verify) {
       return;
@@ -110,6 +130,7 @@ export class JsonlFollower {
         if (bytesRead !== want.length || !got.equals(want)) {
           // Not the file that was read: rewritten since. Read it all again.
           reset(followed);
+          onRestart?.();
         }
       }
       const buf = Buffer.alloc(Math.min(CHUNK, size - followed.offset));
