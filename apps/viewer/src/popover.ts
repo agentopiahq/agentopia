@@ -198,7 +198,8 @@ export class Popover {
     b.textContent = control.label;
     b.style.cssText =
       PILL +
-      'padding:4px 10px;cursor:pointer;' +
+      // A pixel more below than above: the hand's letters ride low in their line.
+      'padding:3px 10px 5px;cursor:pointer;' +
       (control.active
         ? `background:${SHEET.ink};color:${SHEET.paper};`
         : `box-shadow:0 2px 0 ${SHEET.ink};`);
@@ -263,7 +264,7 @@ export class Hint {
   constructor(host: HTMLElement) {
     this.el = document.createElement('div');
     this.el.style.cssText =
-      `position:absolute;z-index:3;display:none;pointer-events:none;padding:3px 9px;` +
+      `position:absolute;z-index:3;display:none;pointer-events:none;padding:2px 9px 4px;` +
       PILL +
       `font-size:14px;box-shadow:0 2px 0 ${SHEET.ink};transform:translate(14px,14px);`;
     host.appendChild(this.el);

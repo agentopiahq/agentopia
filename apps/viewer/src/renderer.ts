@@ -888,21 +888,42 @@ const inkMeasure =
 /** How far each lettered line's ink rises above its baseline, by face and words. */
 const inkAscents = new Map<string, number>();
 
-/** How far `text`'s letters rise above their baseline, in its own pixels. */
-function inkAscent(text: Text): number {
+/** How far `words` in `text`'s face rise above their baseline, in its own pixels. */
+function inkAscentOf(text: Text, words: string): number {
   const { fontWeight, fontSize, fontFamily } = text.style;
   const font = `${fontWeight} ${fontSize}px ${String(fontFamily)}`;
-  const key = `${font}|${text.text}`;
+  const key = `${font}|${words}`;
   let ascent = inkAscents.get(key);
   if (ascent === undefined) {
     ascent = fontSize * 0.72;
     if (inkMeasure) {
       inkMeasure.font = font;
-      ascent = inkMeasure.measureText(text.text).actualBoundingBoxAscent;
+      ascent = inkMeasure.measureText(words).actualBoundingBoxAscent;
     }
     inkAscents.set(key, ascent);
   }
   return ascent;
+}
+
+/** How far `text`'s letters rise above their baseline, in its own pixels. */
+function inkAscent(text: Text): number {
+  return inkAscentOf(text, text.text);
+}
+
+/**
+ * How far to drop `text` (anchored at its middle) so its letters, not its
+ * line box, sit in the middle of the pill round it. The hand's face carries
+ * far more room above its letters than below, so the line box's middle sits
+ * high and the letters look dropped. What is centred is the letters' body
+ * between the baseline and the top of an x, so a's and w's sit in the middle
+ * and the tails of g's and y's hang below it, as the eye expects; lettering
+ * with no small letters (a count, "+2") centres its own ink above the baseline.
+ */
+function inkOffset(text: Text): number {
+  const top = /[a-z]/.test(text.text) ? inkAscentOf(text, 'x') : inkAscent(text);
+  // The baseline, measured from the middle of the line box.
+  const baseline = baselineOf(text) - text.height / 2;
+  return -(baseline - top / 2);
 }
 
 /** Where Pixi letters `text`'s baseline, below the top of its box. */
@@ -1168,9 +1189,19 @@ export class CartoonRenderer {
     // Ink measured before the faces landed was measured in the fallback.
     void fontsReady().then(() => {
       inkAscents.clear();
-      // Titles wrapped by the fallback's widths wrap again in the face.
+      // Titles wrapped by the fallback's widths wrap again in the face, and
+      // pills centre their letters again by the face's ink.
       for (const desk of this.desks) {
         desk.shownTitle = null;
+        desk.shownBadge = '';
+        desk.shownTag = '';
+      }
+      // The status pill, too, lettered again by the face's ink.
+      const shown = this.status.shown;
+      const bar = shown.indexOf('|');
+      if (bar >= 0) {
+        this.status.shown = '';
+        this.setStatus(shown.slice(0, bar), shown.slice(bar + 1));
       }
     });
 
@@ -2055,9 +2086,13 @@ export class CartoonRenderer {
       .roundRect(STATUS_LINE.x, STATUS_LINE.y - h / 2, w, h, h / 2)
       .fill(live ? RED : PILL)
       .stroke({ color: INK, width: 1.4 });
-    text.position.set(STATUS_LINE.x + w / 2, STATUS_LINE.y);
+    // Both lines of lettering sit by their ink on the pill's middle.
+    text.position.set(STATUS_LINE.x + w / 2, STATUS_LINE.y + inkOffset(text));
     this.status.label.text = label;
-    this.status.label.position.set(STATUS_LINE.x + w + 10, STATUS_LINE.y);
+    this.status.label.position.set(
+      STATUS_LINE.x + w + 10,
+      STATUS_LINE.y + (label ? inkOffset(this.status.label) : 0)
+    );
   }
 
   render(frame: OfficeFrame): void {
@@ -3451,6 +3486,7 @@ export class CartoonRenderer {
       if (badge) {
         overlay.badgeText.text = badge.text;
         const w = overlay.badgeText.width + 18;
+        overlay.badgeText.y = inkOffset(overlay.badgeText);
         const h = overlay.badgeText.height + 4;
         overlay.badgeBg.clear();
         overlay.badgeBg
@@ -3467,6 +3503,7 @@ export class CartoonRenderer {
       if (tagKey) {
         overlay.tagText.text = tagKey;
         const w = Math.max(24, overlay.tagText.width + 12);
+        overlay.tagText.y = inkOffset(overlay.tagText);
         const h = overlay.tagText.height + 2;
         overlay.tagBg.clear();
         overlay.tagBg
