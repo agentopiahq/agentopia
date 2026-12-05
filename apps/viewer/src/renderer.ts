@@ -885,43 +885,45 @@ const READOUT_TRAIL = 3;
 /** For measuring where lettering's ink starts. */
 const inkMeasure =
   typeof document === 'undefined' ? null : document.createElement('canvas').getContext('2d');
-/** How far each lettered line's ink reaches above and below its baseline, by face and words. */
-const inkBoundsCache = new Map<string, { ascent: number; descent: number }>();
+/** How far each lettered line's ink rises above its baseline, by face and words. */
+const inkAscents = new Map<string, number>();
 
-/** How far `text`'s letters reach above and below their baseline, in its own pixels. */
-function inkBounds(text: Text): { ascent: number; descent: number } {
+/** How far `words` in `text`'s face rise above their baseline, in its own pixels. */
+function inkAscentOf(text: Text, words: string): number {
   const { fontWeight, fontSize, fontFamily } = text.style;
   const font = `${fontWeight} ${fontSize}px ${String(fontFamily)}`;
-  const key = `${font}|${text.text}`;
-  let bounds = inkBoundsCache.get(key);
-  if (bounds === undefined) {
-    bounds = { ascent: fontSize * 0.72, descent: fontSize * 0.2 };
+  const key = `${font}|${words}`;
+  let ascent = inkAscents.get(key);
+  if (ascent === undefined) {
+    ascent = fontSize * 0.72;
     if (inkMeasure) {
       inkMeasure.font = font;
-      const m = inkMeasure.measureText(text.text);
-      bounds = { ascent: m.actualBoundingBoxAscent, descent: m.actualBoundingBoxDescent };
+      ascent = inkMeasure.measureText(words).actualBoundingBoxAscent;
     }
-    inkBoundsCache.set(key, bounds);
+    inkAscents.set(key, ascent);
   }
-  return bounds;
+  return ascent;
 }
 
 /** How far `text`'s letters rise above their baseline, in its own pixels. */
 function inkAscent(text: Text): number {
-  return inkBounds(text).ascent;
+  return inkAscentOf(text, text.text);
 }
 
 /**
  * How far to drop `text` (anchored at its middle) so its letters, not its
  * line box, sit in the middle of the pill round it. The hand's face carries
  * far more room above its letters than below, so the line box's middle sits
- * high and the letters look dropped.
+ * high and the letters look dropped. What is centred is the letters' body
+ * between the baseline and the top of an x, so a's and w's sit in the middle
+ * and the tails of g's and y's hang below it, as the eye expects; lettering
+ * with no small letters (a count, "+2") centres its own ink above the baseline.
  */
 function inkOffset(text: Text): number {
-  const { ascent, descent } = inkBounds(text);
+  const top = /[a-z]/.test(text.text) ? inkAscentOf(text, 'x') : inkAscent(text);
   // The baseline, measured from the middle of the line box.
   const baseline = baselineOf(text) - text.height / 2;
-  return -(baseline + (descent - ascent) / 2);
+  return -(baseline - top / 2);
 }
 
 /** Where Pixi letters `text`'s baseline, below the top of its box. */
@@ -1186,7 +1188,7 @@ export class CartoonRenderer {
     await Promise.race([fontsReady(), new Promise((resolve) => setTimeout(resolve, 1500))]);
     // Ink measured before the faces landed was measured in the fallback.
     void fontsReady().then(() => {
-      inkBoundsCache.clear();
+      inkAscents.clear();
       // Titles wrapped by the fallback's widths wrap again in the face, and
       // pills centre their letters again by the face's ink.
       for (const desk of this.desks) {
