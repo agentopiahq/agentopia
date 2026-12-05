@@ -57,7 +57,10 @@ jobs:
       - name: Build storybook
         run: yarn build-storybook
       - name: Run chromatic
-        uses: chromaui/action@latest
+        # Pinned: from v18.17.0 Chromatic times out verifying our Storybook
+        # ("Build verification timed out") on commits v18.16.0 published fine.
+        # Try a newer release before moving back to @latest.
+        uses: chromaui/action@v18.16.0
         if: ${{ env.CHROMATIC_PROJECT_TOKEN != '' }}
         with:
           projectToken: ${{ secrets.CHROMATIC_PROJECT_TOKEN }}
