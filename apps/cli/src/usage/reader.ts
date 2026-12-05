@@ -227,7 +227,7 @@ async function exists(path: string): Promise<boolean> {
     return true;
   } catch (err) {
     // Only a file that is not there is gone; one that cannot be read now may be back.
-    return (err as NodeJS.ErrnoException).code !== 'ENOENT';
+    return (err as { code?: string }).code !== 'ENOENT';
   }
 }
 
