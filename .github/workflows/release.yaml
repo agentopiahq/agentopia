@@ -61,6 +61,12 @@ jobs:
       - name: Set up workspace
         if: ${{ github.event_name != 'push' || steps.bump.outputs.bumped == 'true' }}
         uses: ./.github/actions/setup
+      # Yarn hides why npm refuses its token exchange; this says why, before publishing.
+      - name: Check npm trusted publishing
+        if: ${{ github.event_name == 'push' && steps.bump.outputs.bumped == 'true' }}
+        env:
+          YARN_NPM_PUBLISH_REGISTRY: https://registry.npmjs.org
+        run: node scripts/npm-trust-check.mjs
       - name: Version pull request, or publish
         id: changesets
         if: ${{ github.event_name != 'push' || steps.bump.outputs.bumped == 'true' }}
