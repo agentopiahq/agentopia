@@ -2,8 +2,9 @@ import { INK, Iso, V3 } from '../kit/iso';
 import { MAT, SHEET, mix } from '../kit/palette';
 import { plain } from '../styles/context';
 import { SAMPLE_GLANCE, UsageBoardState, UsageGlance, money, tokens } from '../usage';
+import { tally } from './tally';
 import { OfficeObject, PieceState, box3 } from './types';
-import { glare, marker } from './wall';
+import { glare, loadingStep, marker } from './wall';
 
 /**
  * The usage board: a whiteboard hung over the print corner where the office
@@ -167,9 +168,12 @@ export const usageBoard: OfficeObject = {
               small(`${tokens(glance.today.tokens)} tokens`, z1 - 0.78);
               small(`week ${money(glance.week)}`, z0 + 0.2);
               small(`month ${money(glance.month)}`, z0 + 0.1);
+            } else if (usage === 'reading') {
+              // Counting it up by hand, stroke by stroke, until the first report lands.
+              marker(k, [x0 + 0.16, z1 - 0.52], yy, 'adding up…', 0.12, SHEET.lead);
+              tally(k, x0 + 0.26, z0 + 0.14, yy, 0.3, loadingStep(state), BLUE);
             } else {
-              const note = usage === 'reading' ? 'adding up…' : 'no usage here';
-              marker(k, [x0 + 0.16, z1 - 0.6], yy, note, 0.12, SHEET.lead);
+              marker(k, [x0 + 0.16, z1 - 0.6], yy, 'no usage here', 0.12, SHEET.lead);
             }
             chart(k, glance, yy);
             if (glance) {
