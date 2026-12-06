@@ -1,5 +1,21 @@
 # agentopiahq
 
+## 0.6.0 - 2026-12-05
+
+### Minor Changes
+
+- [#120](https://github.com/agentopiahq/agentopia/pull/120) [`0858644`](https://github.com/agentopiahq/agentopia/commit/0858644efcd6e11ee6208ad544af5bd4a24a8b14) - The sprint board is now the session board: every recorded session, past and live, sits on a sticky note in the column for where it is in its life (working, asking, idle, ended, archived), and moves on its own as sessions work, ask, go quiet and end. Threads you archive in the Claude desktop app get a column of their own. A chart of sessions a day for the last week replaces the made-up burndown.
+
+- [#122](https://github.com/agentopiahq/agentopia/pull/122) [`7fc7dbc`](https://github.com/agentopiahq/agentopia/commit/7fc7dbc43bfd6721a0c1db57225c11dd92c04355) - A long session name now wraps onto two lines over its own monitor, ending in an ellipsis, instead of running across the next desk.
+
+### Patch Changes
+
+- [#124](https://github.com/agentopiahq/agentopia/pull/124) [`ffaa2a7`](https://github.com/agentopiahq/agentopia/commit/ffaa2a7870650f45e6a0a968c091884955479552) - The lettering in the office's pills (a desk's "waiting on you", "needs approval" and "compacting" badges, its helper count, the "live" status pill, and the object popover's buttons and hints) now sits in the middle of the pill instead of low.
+
+- [#123](https://github.com/agentopiahq/agentopia/pull/123) [`a54ae92`](https://github.com/agentopiahq/agentopia/commit/a54ae927c72b2b1b0eba1db07dd0fb4028326317) - A desk no longer says "compacting" for good after its agent compacts between turns. It goes back to waiting on you once the summary is written, and a finished session that compacts stays off the floor.
+
+- [#109](https://github.com/agentopiahq/agentopia/pull/109) [`3602890`](https://github.com/agentopiahq/agentopia/commit/3602890f0e4c89181acdc956175ef8dfb384513b) - The human's speech bubble shows what a prompt says instead of the markup an app wrapped it in, such as a project's message envelope, a coordinator's note, a background task's notice or a system reminder. Messages with no one's words in them, like a CI update or a subagent's report, are named instead.
+
 ## 0.5.0 - 2026-12-02
 
 ### Minor Changes
