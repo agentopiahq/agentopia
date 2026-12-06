@@ -41,15 +41,15 @@
     "@agentopia/eslint-config": "*",
     "@agentopia/typescript-config": "*",
     "@changesets/changelog-github": "^1.0.1",
-    "@changesets/cli": "^3.0.3",
+    "@changesets/cli": "^3.1.0",
     "@trivago/prettier-plugin-sort-imports": "^6.0.2",
     "eslint": "^9.39.5",
     "eslint-config-prettier": "^10.1.8",
     "husky": "^9.1.7",
     "lint-staged": "^17.6.0",
-    "prettier": "^3.10.1",
+    "prettier": "^3.10.2",
     "prettier-plugin-packagejson": "^3.1.0",
-    "turbo": "^2.11.11"
+    "turbo": "^2.11.13"
   },
   "packageManager": "yarn@4.13.0+sha512.5c20ba010c99815433e5c8453112165e673f1c7948d8d2b267f4b5e52097538658388ebc9f9580656d9b75c5cc996f990f611f99304a2197d4c56d21eea370e7",
   "engines": {
