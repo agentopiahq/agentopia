@@ -452,6 +452,18 @@ function bookkeeping(event: AgentopiaEvent): boolean {
   );
 }
 
+/**
+ * Still at work, as far as the floor is concerned: the turn is running, or it
+ * has ended with subagents still out. A lead can hand work to a background
+ * agent and end its turn at once; the session then waits on you, but its
+ * helpers are busy, and no hook fires while one of them is thinking.
+ */
+function atWork(state: SessionState): boolean {
+  return (
+    state.phase === 'working' || (state.phase === 'waiting_on_user' && subagentCount(state) > 0)
+  );
+}
+
 /** With idle life on, a lead quiet this long between turns gets up to do something. */
 export const LEAD_IDLE_AFTER_MS = 20_000;
 /** How often someone free to join turns a choice into one for two. */
@@ -1258,8 +1270,9 @@ export class Director {
     const atHome = dist(worker.pos, home) < 0.1;
     // Still working, however long since the last hook: the model is writing
     // its reply or its next call, and no hook fires until it is done. Quiet
-    // alone is no reason to sleep; only a session waiting on the user is.
-    if (run.state.phase === 'working') {
+    // alone is no reason to sleep; only a session waiting on the user, with
+    // no helper still out, is.
+    if (atWork(run.state)) {
       this.think(worker, now, home, atHome);
       return;
     }
@@ -1825,6 +1838,7 @@ export class Director {
       worker.helper === null &&
       !run.closing &&
       (run.state.phase === 'waiting_on_user' || run.state.phase === 'empty') &&
+      !atWork(run.state) &&
       idleMs > LEAD_IDLE_AFTER_MS
     );
   }
