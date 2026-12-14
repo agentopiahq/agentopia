@@ -16,7 +16,7 @@ export const Post = phaseStory('post', workerStartScenario, registry);
 export const Full = phaseStory('full', workerStartScenario, registry);
 
 /** Up close on the lead's desk: the brief, the pointer at the monitor, and the helper's answer. */
-const CLOSEUP = { zoom: 2.8, offset: { x: -0.4, y: -0.4 } };
+const CLOSEUP = { zoom: 4, offset: { x: -0.9, y: -0.9 } };
 
 /** The lead's brief as the floor plays it. */
 export const Brief = {

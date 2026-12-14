@@ -610,18 +610,59 @@ const HOME_SCREEN: readonly [Vec, Vec] = [homeRig(SCREEN_OFFSETS[0]), homeRig(SC
 const POINTER_BUTT = 2.2;
 
 /**
+ * Where a pointer rests on the screen, in turn: how far across it (0 is the
+ * first of `SCREEN_OFFSETS`, 1 the second) and how far below the screen's
+ * line it sits, in rig units: one line of the brief, then the next.
+ */
+const POINTER_SPOTS: readonly { along: number; drop: number }[] = [
+  { along: 0.25, drop: -1.2 },
+  { along: 0.7, drop: 0.9 },
+  { along: 0.4, drop: 2.2 },
+];
+/** How long the pointer rests on one spot before it moves to the next: three talking loops. */
+const POINTER_HOLD_S = (3 * CYCLE_MS.talking) / 1000;
+/** How long it takes to glide from one spot to the next. */
+const POINTER_MOVE_S = 0.4;
+/** When, after it comes to rest on a spot, the tip taps it, and for how long each tap. */
+const POINTER_TAPS_S: readonly number[] = [0.5, 0.9];
+const POINTER_TAP_S = 0.2;
+/** How far a tap dips the tip, in rig units. */
+const POINTER_TAP_DIP = 0.9;
+
+/** Eased 0..1: starts and ends at rest. */
+const smooth = (k: number): number => k * k * (3 - 2 * k);
+
+function pointerSpot(screen: readonly [Vec, Vec], i: number): Vec {
+  const { along, drop } = POINTER_SPOTS[i % POINTER_SPOTS.length];
+  return {
+    x: screen[0].x + (screen[1].x - screen[0].x) * along,
+    y: screen[0].y + (screen[1].y - screen[0].y) * along + drop,
+  };
+}
+
+/**
  * Talking a helper through it at the desk: the hand on the monitor's side
- * holds a pointer stick out at the screen, its tip sweeping across it and
- * back once a loop, tapping at the lines as it goes, while the other hand
- * rests. The face keeps talking.
+ * holds a pointer stick out at the screen. The tip rests on one line, taps it
+ * twice, and stays there while the lead talks; a long brief glides it on to
+ * the next line every few loops, to tap that one in turn. The other hand
+ * rests in the lap, and the face keeps talking.
  */
 function present(pose: Pose, t: number, screen: readonly [Vec, Vec]): void {
-  const sweep = 0.5 - 0.5 * Math.cos(t * CHAT);
-  const tap = Math.abs(Math.sin(t * CHAT * 2)) * 1.2;
-  const tip = {
-    x: screen[0].x + (screen[1].x - screen[0].x) * sweep,
-    y: screen[0].y + (screen[1].y - screen[0].y) * sweep + tap,
-  };
+  const spot = Math.floor(t / POINTER_HOLD_S);
+  const into = t - spot * POINTER_HOLD_S;
+  let tip = pointerSpot(screen, spot);
+  if (spot > 0 && into < POINTER_MOVE_S) {
+    const from = pointerSpot(screen, spot - 1);
+    const k = smooth(into / POINTER_MOVE_S);
+    tip = { x: from.x + (tip.x - from.x) * k, y: from.y + (tip.y - from.y) * k };
+  }
+  // Settled on its spot (straight away on the first), the tip taps it.
+  const settled = spot > 0 ? into - POINTER_MOVE_S : into;
+  const tap = POINTER_TAPS_S.reduce((dip, at) => {
+    const k = (settled - at) / POINTER_TAP_S;
+    return k >= 0 && k < 1 ? dip + Math.sin(k * Math.PI) * POINTER_TAP_DIP : dip;
+  }, 0);
+  tip = { x: tip.x, y: tip.y + tap };
   const side: -1 | 1 = tip.x >= pose.body.x ? 1 : -1;
   const hand: 0 | 1 = side > 0 ? 1 : 0;
   const shoulder = { x: pose.body.x + side * SHOULDER_X, y: pose.body.y + SHOULDER_Y };
@@ -999,9 +1040,13 @@ function sitting(
     case 'talking': {
       const beat = Math.sin(t * CHAT);
       pose.tilt = facing * 0.04;
-      const up: 0 | 1 = facing >= 0 ? 1 : 0;
-      pose.hands[up] = reach(pose.body, { x: facing * 13, y: pose.body.y + 1 - beat * 3 });
-      pose.point = up;
+      // Talking with its hand, unless it is showing something on the monitor
+      // (`present`): then the pointer does the showing and this hand rests.
+      if (!actor.show) {
+        const up: 0 | 1 = facing >= 0 ? 1 : 0;
+        pose.hands[up] = reach(pose.body, { x: facing * 13, y: pose.body.y + 1 - beat * 3 });
+        pose.point = up;
+      }
       pose.look = { eyes: 'open', mouth: beat > 0 ? 'open' : 'grin' };
       break;
     }
