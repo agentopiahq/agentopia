@@ -1,4 +1,4 @@
-import { ANSWER_MS, Actor, ArmSwing, CYCLE_MS } from '@agentopia/core';
+import { Actor, ArmSwing, CYCLE_MS } from '@agentopia/core';
 
 import type { RigView, Vec } from './character';
 import { SWAY_S, armSwing } from './idlePose';
@@ -533,7 +533,7 @@ const smooth = (x: number): number => {
 
 /**
  * Answering a lead who asked something, over whatever pose the human is in,
- * paced by `phase` across `ANSWER_MS` so the whole answer plays while the
+ * paced by its `progress` through the answer, so the whole of it plays while the
  * lead stands there to hear it:
  *
  * - a nod: the head dips twice and comes back up, eyes shut and smiling at
@@ -548,7 +548,7 @@ function answer(pose: HumanPose, actor: Actor, t: number): void {
   if (!gesture) {
     return;
   }
-  const p = Math.min(1, (actor.phase ?? t * 1000) / ANSWER_MS);
+  const p = actor.progress;
   if (gesture === 'nod') {
     const n = Math.min(1, p / 0.7);
     const dip = 0.5 - 0.5 * Math.cos(n * Math.PI * 4);

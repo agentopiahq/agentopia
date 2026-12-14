@@ -1,9 +1,10 @@
-import { TALK_MS } from '../choreography';
+import { ACKS, TALK_MS, THANKS } from '../choreography';
 import { manualClock, seededRng } from '../clock';
 import { CYCLE_MS } from '../cycles';
 import {
   DEFAULT_BUS,
   Director,
+  DirectorOptions,
   IDLE_LEAVE_MS,
   IDLE_REST_MS,
   OfficeFrame,
@@ -115,10 +116,10 @@ function until(
 }
 
 /** A session opens and its lead reaches the desk. */
-function setup() {
+function setup(options: Partial<DirectorOptions> = {}) {
   seq = 0;
   const clock = manualClock(1000);
-  const director = new Director({ clock, rng: seededRng(7) });
+  const director = new Director({ clock, rng: seededRng(7), ...options });
   director.ingest(ev('session.start'));
   // Until it is in at the desk, and a moment more.
   for (let i = 0; i < 400; i++) {
@@ -129,6 +130,23 @@ function setup() {
   }
   run(director, clock, 300);
   return { clock, director };
+}
+
+/**
+ * Runs until `holds` first comes true, then for as long as it stays true:
+ * how long that was, in ms.
+ */
+function heldFor(
+  director: Director,
+  clock: ReturnType<typeof manualClock>,
+  holds: (frame: OfficeFrame) => boolean
+): number {
+  until(director, clock, holds, 20_000);
+  let ms = 0;
+  while (holds(run(director, clock, 50)) && ms < 30_000) {
+    ms += 50;
+  }
+  return ms;
 }
 
 /** Every distinct state the lead passes through, in order. */
@@ -456,6 +474,20 @@ describe('Director at the desk', () => {
     expect(actor(off, LEAD_WORKER).pos).not.toEqual(ask);
   });
 
+  it('keeps the ask up for the whole line when the yes comes at once', () => {
+    const { clock, director } = setup();
+    director.ingest(toolStart({ ts: 1000 }, { id: 'b1', name: 'Bash', kind: 'execute' }));
+    director.ingest(
+      ev('approval.request', {
+        ts: 1100,
+        tool: { name: 'Bash', kind: 'execute', status: 'pending' },
+      })
+    );
+    until(director, clock, (f) => actor(f, LEAD_WORKER).bubble !== undefined);
+    director.ingest(toolEnd({ ts: 1200 }, { id: 'b1', name: 'Bash', kind: 'execute' }));
+    expect(actor(run(director, clock, TALK_MS - 200), LEAD_WORKER).bubble).toBeDefined();
+  });
+
   it('hears a no when the turn ends with the ask still open', () => {
     const { clock, director } = setup();
     director.ingest(ev('approval.request', { ts: 1100 }));
@@ -513,6 +545,137 @@ describe('Director helpers', () => {
     run(director, clock, walkMs(8000));
     expect(find(director.frame(), 'a1')).toBeUndefined();
     expect(desk(director.frame())?.subagents).toBe(0);
+  });
+
+  it('briefs a helper face to face once it has walked in, and hears its answer', () => {
+    const { clock, director } = setup();
+    director.ingest(
+      ev('worker.start', {
+        worker: 'a1',
+        workerType: 'Explore',
+        meta: { brief: 'find the flaky test' },
+      })
+    );
+    // Nothing is said to a helper still walking in from the door.
+    const walking = run(director, clock, 500);
+    expect(actor(walking, LEAD_WORKER).bubble).toBeUndefined();
+    expect(actor(walking, 'a1').state).not.toBe('waiting');
+
+    const briefed = until(director, clock, (f) => actor(f, LEAD_WORKER).bubble !== undefined);
+    expect(actor(briefed, LEAD_WORKER).bubble).toBe('find the flaky test');
+    // Talked through on the lead's monitor.
+    expect(actor(briefed, LEAD_WORKER)).toMatchObject({ state: 'talking', to: 'a1', show: true });
+    expectNear(actor(briefed, 'a1').pos, helperSpot(0, 0));
+    expect(actor(briefed, 'a1')).toMatchObject({ state: 'waiting', to: LEAD_WORKER });
+
+    // The helper answers once the lead is done, and the lead's line comes down as it does.
+    const answered = until(director, clock, (f) => actor(f, 'a1').bubble !== undefined);
+    expect(actor(answered, 'a1')).toMatchObject({ state: 'talking', to: LEAD_WORKER });
+    expect(ACKS).toContain(actor(answered, 'a1').bubble);
+    expect(actor(answered, LEAD_WORKER).bubble).toBeUndefined();
+    expect(actor(answered, 'a1').show).toBeUndefined();
+  });
+
+  it('keeps briefing the next helper while the one before answers', () => {
+    const { clock, director } = setup();
+    director.ingest(ev('worker.start', { worker: 'a1', meta: { brief: 'find the flaky test' } }));
+    director.ingest(ev('worker.start', { worker: 'a2', meta: { brief: 'read the logs' } }));
+    const briefing = heldFor(
+      director,
+      clock,
+      (f) => actor(f, LEAD_WORKER).bubble === 'read the logs'
+    );
+    expect(briefing).toBeGreaterThanOrEqual(TALK_MS - 100);
+  });
+
+  it('holds a brief as long as the view says, however much work piles up behind it', () => {
+    const lineMs = 4500;
+    const { clock, director } = setup({ talk: { lineMs, replyMs: 3600 } });
+    director.ingest(ev('worker.start', { worker: 'a1', meta: { brief: 'find the flaky test' } }));
+    // Work piles up behind it while the helper walks in.
+    for (let i = 0; i < 4; i++) {
+      director.ingest(toolStart({ ts: 1100 + i }, { id: `t${i}`, name: 'Read', kind: 'read' }));
+    }
+    const brief = heldFor(
+      director,
+      clock,
+      (f) => actor(f, LEAD_WORKER).to === 'a1' && actor(f, LEAD_WORKER).state === 'talking'
+    );
+    expect(brief).toBeGreaterThanOrEqual(lineMs - 50);
+    expect(brief).toBeLessThan(lineMs + CYCLE_MS.talking);
+  });
+
+  it("gives the human's answer as long as a helper's reply", () => {
+    const talk = { lineMs: 4500, replyMs: 3600 };
+    const answering = setup({ talk });
+    answering.director.ingest(toolStart({ ts: 1000 }, { id: 'b1', name: 'Bash', kind: 'execute' }));
+    answering.director.ingest(
+      ev('approval.request', {
+        ts: 1100,
+        tool: { name: 'Bash', kind: 'execute', status: 'pending' },
+      })
+    );
+    until(answering.director, answering.clock, (f) => actor(f, LEAD_WORKER).bubble !== undefined);
+    answering.director.ingest(toolEnd({ ts: 1200 }, { id: 'b1', name: 'Bash', kind: 'execute' }));
+    const answer = heldFor(answering.director, answering.clock, (f) => f.human.progress > 0);
+
+    const replying = setup({ talk });
+    replying.director.ingest(ev('worker.start', { worker: 'a1' }));
+    const reply = heldFor(
+      replying.director,
+      replying.clock,
+      (f) => find(f, 'a1')?.state === 'talking'
+    );
+    expect(Math.abs(answer - talk.replyMs)).toBeLessThanOrEqual(100);
+    expect(Math.abs(reply - talk.replyMs)).toBeLessThanOrEqual(100);
+  });
+
+  it('has a helper report back to its lead before it leaves, and the lead thank it', () => {
+    const { clock, director } = setup();
+    director.ingest(ev('worker.start', { worker: 'a1', workerType: 'Explore' }));
+    run(director, clock, walkMs(12000));
+    director.ingest(ev('worker.stop', { worker: 'a1', meta: { text: 'Found 16 files' } }));
+
+    const hearing = until(director, clock, (f) => actor(f, LEAD_WORKER).to === 'a1');
+    expect(actor(hearing, LEAD_WORKER).state).toBe('waiting');
+    const reported = until(director, clock, (f) => actor(f, 'a1').bubble === 'Found 16 files');
+    expect(actor(reported, 'a1')).toMatchObject({ state: 'talking', to: LEAD_WORKER });
+    expect(actor(reported, LEAD_WORKER).to).toBe('a1');
+    expectNear(actor(reported, 'a1').pos, helperSpot(0, 0));
+
+    const thanked = until(director, clock, (f) => actor(f, LEAD_WORKER).bubble !== undefined);
+    expect(THANKS).toContain(actor(thanked, LEAD_WORKER).bubble);
+    // Thanks are just said, not shown on the monitor.
+    expect(actor(thanked, LEAD_WORKER).show).toBeUndefined();
+    run(director, clock, walkMs(8000));
+    expect(find(director.frame(), 'a1')).toBeUndefined();
+  });
+
+  it('reports back once when its hand-back and SubagentStop both say goodbye', () => {
+    const { clock, director } = setup();
+    director.ingest(ev('worker.start', { worker: 'a1', workerType: 'Explore' }));
+    run(director, clock, walkMs(12000));
+    director.ingest(ev('worker.stop', { worker: 'a1', meta: { handback: true, text: 'Done' } }));
+    director.ingest(ev('worker.stop', { worker: 'a1', meta: { text: 'Done, again' } }));
+    const said = new Set<string>();
+    run(director, clock, walkMs(10000), 50, () => {
+      const frame = director.frame();
+      for (const a of frame.actors) {
+        if (a.bubble) {
+          said.add(`${a.worker}:${a.bubble}`);
+        }
+      }
+    });
+    expect([...said].filter((line) => line.startsWith('a1:'))).toEqual(['a1:Done']);
+    expect([...said].filter((line) => line.startsWith(`${LEAD_WORKER}:`))).toHaveLength(1);
+  });
+
+  it('never thanks a helper it never saw', () => {
+    const { clock, director } = setup();
+    director.ingest(ev('worker.stop', { worker: 'ghost', meta: { text: 'title the session' } }));
+    const frame = run(director, clock, 3000);
+    expect(actor(frame, LEAD_WORKER).bubble).toBeUndefined();
+    expect(actor(frame, LEAD_WORKER).to).toBeUndefined();
   });
 
   it('sends a helper out once when its hand-back and SubagentStop both say goodbye', () => {

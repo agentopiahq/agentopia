@@ -1,9 +1,13 @@
 import {
+  ACKS,
   ANSWER_LINES,
   BRIEFS,
   MIN_WORK_MS,
+  REPLY_MS,
+  REPORTS,
   SLUMP_MS,
   TALK_MS,
+  THANKS,
   answerFor,
   approvalSlot,
   askFor,
@@ -11,12 +15,13 @@ import {
   choreographyFor,
   claudeChoreography,
   defaultChoreography,
+  reportFor,
 } from '../choreography';
 import { AnimationContext, ChoreographyRegistry } from '../choreography/types';
 import { manualClock, seededRng } from '../clock';
 import { Director } from '../director';
 import { AgentopiaEvent, EventKind, LEAD_WORKER, TOOL_KINDS, ToolKind } from '../events';
-import { emptySession } from '../state';
+import { emptySession, reduce } from '../state';
 import { STATIONS } from '../stations';
 
 function ctx(event: Partial<AgentopiaEvent> & { kind: EventKind }): AnimationContext {
@@ -276,17 +281,111 @@ describe('defaultChoreography', () => {
     expect(defaultChoreography['turn.stop']).toMatchObject({ scope: 'lead', ensure: false });
   });
 
-  it('briefs a helper on worker.start: both sides talk at the desk', () => {
+  it('briefs a helper on worker.start: the lead says it to the helper, who hears it and answers', () => {
     const choreography = defaultChoreography['worker.start']!;
     expect(choreography.enters).toBe(true);
     const context = ctx({ kind: 'worker.start', worker: 'a1', workerType: 'Explore' });
-    expect(choreography.main!(context)).toEqual([
-      { station: 'own_desk', state: 'talking', minMs: TALK_MS },
-    ]);
+    const [hear, ack] = choreography.main!(context);
+    expect(hear).toEqual({
+      station: 'own_desk',
+      state: 'waiting',
+      minMs: REPLY_MS,
+      talk: 'reply',
+      to: LEAD_WORKER,
+      hear: true,
+    });
+    expect(ack).toMatchObject({ state: 'talking', talk: 'reply', to: LEAD_WORKER });
+    expect(ACKS).toContain(ack.bubble);
     expect(choreography.lead!(context)).toEqual([
-      { station: 'own_desk', state: 'talking', minMs: TALK_MS, bubble: briefFor(context.event) },
+      {
+        station: 'own_desk',
+        state: 'talking',
+        minMs: TALK_MS,
+        talk: 'line',
+        bubble: briefFor(context.event),
+        to: 'a1',
+        show: true,
+      },
     ]);
     expect(BRIEFS.Explore).toContain(briefFor(context.event));
+  });
+
+  it('briefs a helper with what the call that brought it in asked', () => {
+    const call = (id: string, detail: string, spawns: string): AgentopiaEvent => ({
+      ts: 1000,
+      session: 's1',
+      worker: LEAD_WORKER,
+      kind: 'tool.start',
+      tool: { id, name: 'Agent', kind: 'think', status: 'in_progress', detail },
+      meta: { spawns },
+    });
+    let session = emptySession();
+    session = reduce(session, call('t1', 'Plan the parser change', 'Plan'));
+    session = reduce(session, call('t2', 'Count files mentioning turbo', 'Explore'));
+    const start = (worker: string, workerType: string): AgentopiaEvent => ({
+      ts: 1100,
+      session: 's1',
+      worker,
+      workerType,
+      kind: 'worker.start',
+    });
+    session = reduce(session, start('a1', 'Explore'));
+    expect(session.workers.a1.brief).toBe('Count files mentioning turbo');
+    expect(briefFor(start('a1', 'Explore'), session)).toMatch(/count files mentioning turbo/);
+    session = reduce(session, start('a2', 'Plan'));
+    expect(session.workers.a2.brief).toBe('Plan the parser change');
+    expect(session.delegations).toBeUndefined();
+    // A helper nobody asked for by that type is briefed in a word of its own.
+    session = reduce(session, start('a3', 'workflow-subagent'));
+    expect(session.workers.a3.brief).toBeUndefined();
+    expect(BRIEFS.default).toContain(briefFor(start('a3', 'workflow-subagent'), session));
+  });
+
+  it.each([
+    ['Count files mentioning turbo', 'count files mentioning turbo'],
+    ['PR review comments', 'PR review comments'],
+  ])('puts the task "%s" to the helper as "%s"', (task, said) => {
+    const session = { ...emptySession(), workers: {} } as ReturnType<typeof emptySession>;
+    session.workers.a1 = {
+      id: 'a1',
+      joinedAt: 0,
+      tools: {},
+      toolCount: 0,
+      failures: 0,
+      brief: task,
+    };
+    expect(briefFor(ctx({ kind: 'worker.start', worker: 'a1' }).event, session)).toContain(said);
+  });
+
+  it('reports back on worker.stop: the helper says how its report starts to the lead, who thanks it', () => {
+    const choreography = defaultChoreography['worker.stop']!;
+    const context = ctx({ kind: 'worker.stop', worker: 'a1', meta: { text: 'Found 16 files' } });
+    expect(choreography.main!(context)).toEqual([
+      {
+        station: 'own_desk',
+        state: 'talking',
+        minMs: TALK_MS,
+        talk: 'line',
+        bubble: 'Found 16 files',
+        to: LEAD_WORKER,
+      },
+    ]);
+    const [hear, thanks] = choreography.lead!(context);
+    expect(hear).toMatchObject({ state: 'waiting', talk: 'reply', to: 'a1', hear: true });
+    expect(thanks).toMatchObject({ state: 'talking', talk: 'reply', to: 'a1' });
+    expect(THANKS).toContain(thanks.bubble);
+    expect(REPORTS).toContain(reportFor(ctx({ kind: 'worker.stop', worker: 'a1' }).event));
+  });
+
+  it("hands work to a helper in a moment at the keys, not for the helper's whole run", () => {
+    const [beat] = defaultChoreography['tool.start']!.main!(
+      ctx({
+        kind: 'tool.start',
+        tool: { id: 't1', name: 'Agent', kind: 'think', status: 'in_progress' },
+        meta: { spawns: 'Explore' },
+      })
+    );
+    expect(beat).toMatchObject({ state: 'working', openSlot: undefined });
   });
 
   it('briefs with what the event says the helper was asked, when it says', () => {

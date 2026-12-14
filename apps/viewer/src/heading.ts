@@ -98,6 +98,14 @@ function nearestDesk(at: Point): Point {
  */
 export function restingHeading(actor: Actor, others: readonly Actor[]): Heading | null {
   const at = actor.pos;
+  // Talking to someone of its session, or hearing them out: face them, and
+  // they face back.
+  if (actor.to) {
+    const partner = others.find((other) => other.bus === actor.bus && other.worker === actor.to);
+    if (partner) {
+      return headingOf(partner.pos.x - at.x, partner.pos.y - at.y);
+    }
+  }
   // Idle and up to something: face what it is doing it at.
   const faceTo = actor.activity?.faceTo;
   if (faceTo) {

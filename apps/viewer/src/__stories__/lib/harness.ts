@@ -63,6 +63,14 @@ export interface StoryOptions {
    * look like the real, lived-in floor.
    */
   idleLife?: DirectorOptions['idleLife'];
+  /** How long conversations are held (`DirectorOptions.talk`); the floor's unless a story asks. */
+  talk?: DirectorOptions['talk'];
+  /**
+   * Frame one spot up close instead of the whole office: the camera zoomed in
+   * by `zoom` on where the watched actor stands as its main animation starts,
+   * nudged by `offset` tiles.
+   */
+  closeup?: { zoom: number; offset?: { x: number; y: number } };
 }
 
 const STEP_MS = 50;
@@ -141,10 +149,16 @@ interface Run {
 }
 
 function freshRun(options: StoryOptions): Run {
-  const { scenario, registry, idleLife } = options;
+  const { scenario, registry, idleLife, talk } = options;
   const start = scenario.events[0]?.event.ts ?? 0;
   const clock = manualClock(start);
-  const director = new Director({ clock, rng: seededRng(7), choreography: registry, idleLife });
+  const director = new Director({
+    clock,
+    rng: seededRng(7),
+    choreography: registry,
+    idleLife,
+    talk,
+  });
   let next = 0;
   const feed = (t: number): void => {
     while (next < scenario.events.length && scenario.events[next].event.ts <= start + t) {
@@ -306,6 +320,7 @@ export function mountStory(options: StoryOptions): HTMLElement {
       run.feed(t);
       run.director.frame();
     }
+    frameCloseup(renderer, options, run);
     let sim = window_.t0;
     let last = performance.now();
 
@@ -363,6 +378,7 @@ export function mountStory(options: StoryOptions): HTMLElement {
       run.feed(t);
       run.director.frame();
     }
+    frameCloseup(renderer, options, run);
     renderer.render(run.director.frame());
     fill.style.width = '50%';
   };
@@ -380,6 +396,25 @@ export function mountStory(options: StoryOptions): HTMLElement {
   });
 
   return container;
+}
+
+/** For a closeup story, zoom the camera in on the watched actor where it is now. */
+function frameCloseup(renderer: CartoonRenderer, options: StoryOptions, run: Run): void {
+  const { closeup, scenario } = options;
+  if (!closeup) {
+    return;
+  }
+  const watched = run.director
+    .frame()
+    .actors.find(
+      (actor) =>
+        actor.worker === scenario.watch &&
+        (scenario.watchBus === undefined || actor.bus === scenario.watchBus)
+    );
+  if (watched) {
+    const offset = closeup.offset ?? { x: 0, y: 0 };
+    renderer.lookAt({ x: watched.pos.x + offset.x, y: watched.pos.y + offset.y }, closeup.zoom);
+  }
 }
 
 /** The standard four stories every event gets, with no idle life about. */

@@ -1,4 +1,4 @@
-import { ANSWER_MS, HumanAnswer } from './choreography';
+import { HumanAnswer, REPLY_MS } from './choreography';
 import { Rng, seededRng } from './clock';
 import type { Actor } from './director';
 import { ArmSwing, SOFA_SEATS, Seat, between, pickArmSwing } from './idle';
@@ -198,17 +198,21 @@ export class HumanLife {
   /** How long to stay at the spot being walked to, once there. */
   private pendingStay = 0;
   /** The answer being given, until when, and which ask it answers. */
-  private answering: { answer: HumanAnswer; until: number } | null = null;
+  private answering: { answer: HumanAnswer; since: number; until: number } | null = null;
   private answeredKey = '';
   /** How the arms swing, standing about: picked afresh at each spot. */
   private arms: ArmSwing = 'with';
   private readonly rng: Rng | null;
 
+  /** How long an answer is given for: a nod held, a word left up. */
+  private readonly answerMs: number;
+
   /**
    * `roam`: move between spots (the office has idle life). Off, the human
    * stays at home and draws no chance at all, so nothing else's changes.
    */
-  constructor(rng: Rng | null, now: number) {
+  constructor(rng: Rng | null, now: number, answerMs = REPLY_MS) {
+    this.answerMs = answerMs;
     this.rng = rng ? seededRng(Math.floor(rng() * 2 ** 32)) : null;
     this.at = HUMAN_HOME;
     this.pos = { ...HUMAN_HOME.spot };
@@ -257,10 +261,10 @@ export class HumanLife {
     }
     if (cues.answer && cues.answer.key !== this.answeredKey) {
       this.answeredKey = cues.answer.key;
-      this.answering = { answer: cues.answer.answer, until: now + ANSWER_MS };
+      this.answering = { answer: cues.answer.answer, since: now, until: now + this.answerMs };
       if (cues.answer.answer.line) {
         this.bubble = cues.answer.answer.line;
-        this.bubbleUntil = now + ANSWER_MS;
+        this.bubbleUntil = now + this.answerMs;
       }
     }
     if (this.answering && now >= this.answering.until) {
@@ -292,7 +296,8 @@ export class HumanLife {
       pos: { ...this.pos },
       state,
       bubble: now < this.bubbleUntil ? this.bubble : undefined,
-      progress: 0,
+      // How far through its answer, so a nod or a shake plays out over the whole of it.
+      progress: this.answering ? Math.min(1, (now - this.answering.since) / this.answerMs) : 0,
       facing: this.facing,
       stress: 0,
       phase: now - this.stateSince,

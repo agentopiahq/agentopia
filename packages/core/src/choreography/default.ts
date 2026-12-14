@@ -1,5 +1,6 @@
-import { AgentopiaEvent, ToolKind } from '../events';
-import { inFlight } from '../state';
+import { CYCLE_MS } from '../cycles';
+import { AgentopiaEvent, LEAD_WORKER, ToolKind } from '../events';
+import { SessionState, inFlight } from '../state';
 import {
   AnimationContext,
   ChoreographyRegistry,
@@ -25,8 +26,12 @@ export const MIN_WORK_MS = 900;
 export const SLUMP_MS = 1400;
 /** A line of conversation: the briefing, the sign-off, the request. */
 export const TALK_MS = 1500;
-/** How long the human takes to answer a lead who asked them something: a nod, a thumbs up, a word. */
-export const ANSWER_MS = 1800;
+/**
+ * A short reply: a helper's "on it!", a lead's "thanks!", and the human's
+ * answer to a lead who asked them something (a nod, a thumbs up, a word).
+ * Two of the mouth's loops, so a reply said and a reply nodded last as long.
+ */
+export const REPLY_MS = 2 * CYCLE_MS.talking;
 /** The longest ask that fits the bubble; a longer one has its detail cut. */
 const ASK_CHARS = 46;
 
@@ -64,21 +69,70 @@ export const BRIEFS: Readonly<Record<string, readonly string[]>> = {
 };
 
 /**
+ * How a lead puts what a helper was asked (the call's own few words, such as
+ * "Count files mentioning turbo") to the helper.
+ */
+const ASKING: ReadonlyArray<(task: string) => string> = [
+  (task) => `${task}, please`,
+  (task) => `could you take this? ${task}`,
+  (task) => `over to you: ${task}`,
+];
+
+/** Lower-case a task's first letter, unless it starts a word in capitals (an acronym, a name in caps). */
+function asSaid(task: string): string {
+  return /^[A-Z][a-z]/.test(task) ? task[0].toLowerCase() + task.slice(1) : task;
+}
+
+/**
  * The lead's line as a helper is briefed: the brief the event carries
- * (`meta.brief`), else one of `BRIEFS` for its type, the same for the same
+ * (`meta.brief`), else what the call that brought the helper in asked of it
+ * (`Worker.brief`), else one of `BRIEFS` for its type; the same for the same
  * helper, so a replay says the same.
  */
-export function briefFor(event: AgentopiaEvent): string {
+export function briefFor(event: AgentopiaEvent, session?: SessionState): string {
   const brief = event.meta?.brief;
   if (typeof brief === 'string' && brief.trim()) {
     return brief.trim();
   }
-  const pool = BRIEFS[event.workerType ?? ''] ?? BRIEFS.default;
+  const task = session?.workers[event.worker]?.brief;
+  if (task) {
+    return pickOf(event.worker, ASKING)(asSaid(task));
+  }
+  return pickOf(event.worker, BRIEFS[event.workerType ?? ''] ?? BRIEFS.default);
+}
+
+/** What a helper says back once briefed. */
+export const ACKS = ['on it!', 'sure thing!', 'will do!', 'leave it with me', 'got it!'] as const;
+/** What a helper says handing back a report that never said how it starts. */
+export const REPORTS = [
+  'all done!',
+  'done, here’s what I found',
+  'finished, it’s all yours',
+] as const;
+/** What a lead says to a helper that has reported back. */
+export const THANKS = [
+  'thanks!',
+  'great, thank you!',
+  'nice work, thanks',
+  'perfect, thanks!',
+] as const;
+
+/** A stable pick from a list by a worker's id, the same for the same helper. */
+function pickOf<T>(id: string, pool: readonly T[]): T {
   let h = 0;
-  for (const c of event.worker) {
+  for (const c of id) {
     h = (h * 31 + c.charCodeAt(0)) >>> 0;
   }
   return pool[h % pool.length];
+}
+
+/** What a helper reports as it hands back: how its report starts, else a word that it is done. */
+export function reportFor(event: AgentopiaEvent): string {
+  const text = event.meta?.text;
+  if (typeof text === 'string' && text.trim()) {
+    return text.trim();
+  }
+  return pickOf(event.worker, REPORTS);
 }
 
 /** A stable pick from a list, the same for the same event, so a replay says the same. */
@@ -222,7 +276,7 @@ function answeredNo(event: AgentopiaEvent): SegmentRelease {
 
 /** The lead stands at the human and hears the answer. */
 function hearing(answer: HumanAnswer): Segment {
-  return { station: 'human', state: 'waiting', minMs: ANSWER_MS, answer };
+  return { station: 'human', state: 'waiting', minMs: REPLY_MS, talk: 'reply', answer };
 }
 
 export const defaultChoreography: ChoreographyRegistry = {
@@ -254,23 +308,78 @@ export const defaultChoreography: ChoreographyRegistry = {
     },
   },
 
-  // A helper files in through the door to its lead's desk and gets briefed:
-  // a short two-way conversation before either of them does anything else.
+  // A helper files in through the door to its lead's desk and gets briefed,
+  // face to face, before either of them does anything else: the lead waits
+  // for it to arrive and says what it wants, the helper hears it out and
+  // says it is on it.
   'worker.start': {
     enters: true,
-    main: (): Segment[] => [{ station: 'own_desk', state: 'talking', minMs: TALK_MS }],
-    lead: ({ event }): Segment[] => [
+    main: ({ event }): Segment[] => [
+      {
+        station: 'own_desk',
+        state: 'waiting',
+        minMs: REPLY_MS,
+        talk: 'reply',
+        to: LEAD_WORKER,
+        hear: true,
+      },
+      {
+        station: 'own_desk',
+        state: 'talking',
+        minMs: REPLY_MS,
+        talk: 'reply',
+        bubble: pickOf(event.worker, ACKS),
+        to: LEAD_WORKER,
+      },
+    ],
+    lead: ({ event, session }): Segment[] => [
       {
         station: 'own_desk',
         state: 'talking',
         minMs: TALK_MS,
-        bubble: briefFor(event),
+        talk: 'line',
+        bubble: briefFor(event, session),
+        to: event.worker,
+        show: true,
       },
     ],
   },
 
-  // And out again, once it has finished what it was doing. The lead never departs.
-  'worker.stop': { ensure: false, departs: true },
+  // Done, a helper reports back to its lead, face to face, with how its
+  // report starts; the lead hears it out and thanks it, and the helper leaves.
+  // The lead never departs.
+  'worker.stop': {
+    ensure: false,
+    departs: true,
+    main: ({ event }): Segment[] => [
+      {
+        station: 'own_desk',
+        state: 'talking',
+        minMs: TALK_MS,
+        talk: 'line',
+        bubble: reportFor(event),
+        to: LEAD_WORKER,
+      },
+    ],
+    lead: ({ event }): Segment[] => [
+      {
+        station: 'own_desk',
+        state: 'waiting',
+        minMs: REPLY_MS,
+        talk: 'reply',
+        to: event.worker,
+        hear: true,
+      },
+      {
+        station: 'own_desk',
+        state: 'talking',
+        minMs: REPLY_MS,
+        talk: 'reply',
+        bubble: pickOf(event.worker, THANKS),
+        to: event.worker,
+      },
+    ],
+  },
 
   // The heart of the show: type it at the desk, and put it on the monitor.
   // The monitor carries the command, so the worker does not also say it.
@@ -280,12 +389,16 @@ export const defaultChoreography: ChoreographyRegistry = {
       if (!tool) {
         return [];
       }
+      // Handing work to a helper is a moment at the keys, not the helper's
+      // whole run: the lead is free to brief it as it arrives, and to hear
+      // its report when it is done.
+      const delegates = event.meta?.spawns !== undefined;
       return [
         {
           station: 'own_desk',
           state: 'working',
           minMs: MIN_WORK_MS,
-          openSlot: tool.id ?? tool.name,
+          openSlot: delegates ? undefined : (tool.id ?? tool.name),
           screen: screenLine(tool.name, tool.detail),
           coalesce: true,
         },
@@ -338,6 +451,7 @@ export const defaultChoreography: ChoreographyRegistry = {
         station: 'human',
         state: 'talking',
         minMs: TALK_MS,
+        talk: 'line',
         bubble: askFor(ctx.event),
         openSlot: approvalSlot(ctx.event.worker, askedCall(ctx)),
       },

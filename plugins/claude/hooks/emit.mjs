@@ -197,6 +197,23 @@ function shortPath(p) {
   return dir && dir !== '.' && dir !== '/' ? `${dir}/${file}` : file;
 }
 
+/** The first line of a text with words in it, without markdown's marks in front. */
+function firstLine(text) {
+  if (typeof text !== 'string') {
+    return undefined;
+  }
+  for (const line of text.split('\n')) {
+    const words = line
+      .replace(/^[\s#>*+-]+/, '')
+      .replace(/\*\*|__/g, '')
+      .trim();
+    if (words) {
+      return words;
+    }
+  }
+  return undefined;
+}
+
 /** The one detail that best describes a tool call, per tool. */
 function describeTool(name, input) {
   const i = input && typeof input === 'object' ? input : {};
@@ -239,6 +256,11 @@ function describeTool(name, input) {
       break;
     case 'Workflow':
       out.detail = clip(i.name || i.description, 40);
+      break;
+    case 'SubagentHandback':
+      // How the report a subagent hands back to its lead starts: its first
+      // line, without any markdown in front.
+      out.detail = clip(firstLine(i.message), 80);
       break;
     case 'TodoWrite':
       out.detail = Array.isArray(i.todos) ? `${i.todos.length} todos` : undefined;

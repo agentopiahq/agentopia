@@ -285,3 +285,18 @@ describe('prompt words', () => {
     expect(msg?.startsWith('Please rename the export button')).toBe(true);
   });
 });
+
+describe('subagent hand-back', () => {
+  it.each([
+    ['## Summary\n\nBoth pages agree.', 'Summary'],
+    ['\n- **16 files** mention turbo\n- more', '16 files mention turbo'],
+    ['Found it in `src/a.ts`.', 'Found it in `src/a.ts`.'],
+  ])('records how the report %j starts as %j', (message, said) => {
+    const record = fire('PostToolUse', {
+      tool_name: 'SubagentHandback',
+      tool_input: { message },
+      agent_id: 'ag1',
+    });
+    expect(record.detail).toBe(said);
+  });
+});
