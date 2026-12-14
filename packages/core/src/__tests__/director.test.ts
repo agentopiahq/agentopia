@@ -1,4 +1,4 @@
-import { TALK_MS } from '../choreography';
+import { ACKS, TALK_MS, THANKS } from '../choreography';
 import { manualClock, seededRng } from '../clock';
 import { CYCLE_MS } from '../cycles';
 import {
@@ -513,6 +513,79 @@ describe('Director helpers', () => {
     run(director, clock, walkMs(8000));
     expect(find(director.frame(), 'a1')).toBeUndefined();
     expect(desk(director.frame())?.subagents).toBe(0);
+  });
+
+  it('briefs a helper face to face once it has walked in, and hears its answer', () => {
+    const { clock, director } = setup();
+    director.ingest(
+      ev('worker.start', {
+        worker: 'a1',
+        workerType: 'Explore',
+        meta: { brief: 'find the flaky test' },
+      })
+    );
+    // Nothing is said to a helper still walking in from the door.
+    const walking = run(director, clock, 500);
+    expect(actor(walking, LEAD_WORKER).bubble).toBeUndefined();
+    expect(actor(walking, 'a1').state).not.toBe('waiting');
+
+    const briefed = until(director, clock, (f) => actor(f, LEAD_WORKER).bubble !== undefined);
+    expect(actor(briefed, LEAD_WORKER).bubble).toBe('find the flaky test');
+    expect(actor(briefed, LEAD_WORKER).to).toBe('a1');
+    expectNear(actor(briefed, 'a1').pos, helperSpot(0, 0));
+    expect(actor(briefed, 'a1')).toMatchObject({ state: 'waiting', to: LEAD_WORKER });
+
+    // The helper answers once the lead is done, and the lead's line comes down as it does.
+    const answered = until(director, clock, (f) => actor(f, 'a1').bubble !== undefined);
+    expect(actor(answered, 'a1')).toMatchObject({ state: 'talking', to: LEAD_WORKER });
+    expect(ACKS).toContain(actor(answered, 'a1').bubble);
+    expect(actor(answered, LEAD_WORKER).bubble).toBeUndefined();
+  });
+
+  it('has a helper report back to its lead before it leaves, and the lead thank it', () => {
+    const { clock, director } = setup();
+    director.ingest(ev('worker.start', { worker: 'a1', workerType: 'Explore' }));
+    run(director, clock, walkMs(12000));
+    director.ingest(ev('worker.stop', { worker: 'a1', meta: { text: 'Found 16 files' } }));
+
+    const hearing = until(director, clock, (f) => actor(f, LEAD_WORKER).to === 'a1');
+    expect(actor(hearing, LEAD_WORKER).state).toBe('waiting');
+    const reported = until(director, clock, (f) => actor(f, 'a1').bubble === 'Found 16 files');
+    expect(actor(reported, 'a1')).toMatchObject({ state: 'talking', to: LEAD_WORKER });
+    expect(actor(reported, LEAD_WORKER).to).toBe('a1');
+    expectNear(actor(reported, 'a1').pos, helperSpot(0, 0));
+
+    const thanked = until(director, clock, (f) => actor(f, LEAD_WORKER).bubble !== undefined);
+    expect(THANKS).toContain(actor(thanked, LEAD_WORKER).bubble);
+    run(director, clock, walkMs(8000));
+    expect(find(director.frame(), 'a1')).toBeUndefined();
+  });
+
+  it('reports back once when its hand-back and SubagentStop both say goodbye', () => {
+    const { clock, director } = setup();
+    director.ingest(ev('worker.start', { worker: 'a1', workerType: 'Explore' }));
+    run(director, clock, walkMs(12000));
+    director.ingest(ev('worker.stop', { worker: 'a1', meta: { handback: true, text: 'Done' } }));
+    director.ingest(ev('worker.stop', { worker: 'a1', meta: { text: 'Done, again' } }));
+    const said = new Set<string>();
+    run(director, clock, walkMs(10000), 50, () => {
+      const frame = director.frame();
+      for (const a of frame.actors) {
+        if (a.bubble) {
+          said.add(`${a.worker}:${a.bubble}`);
+        }
+      }
+    });
+    expect([...said].filter((line) => line.startsWith('a1:'))).toEqual(['a1:Done']);
+    expect([...said].filter((line) => line.startsWith(`${LEAD_WORKER}:`))).toHaveLength(1);
+  });
+
+  it('never thanks a helper it never saw', () => {
+    const { clock, director } = setup();
+    director.ingest(ev('worker.stop', { worker: 'ghost', meta: { text: 'title the session' } }));
+    const frame = run(director, clock, 3000);
+    expect(actor(frame, LEAD_WORKER).bubble).toBeUndefined();
+    expect(actor(frame, LEAD_WORKER).to).toBeUndefined();
   });
 
   it('sends a helper out once when its hand-back and SubagentStop both say goodbye', () => {

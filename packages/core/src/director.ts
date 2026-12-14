@@ -135,6 +135,11 @@ export interface Actor {
   station?: StationId;
   /** Short text for a speech bubble, already clipped by the emitter. */
   bubble?: string;
+  /**
+   * Whom it is talking to, or hearing out, right now: another worker of its
+   * session, by `worker` id. The two face each other.
+   */
+  to?: string;
   /** 0..1 progress through the current beat, for renderer bob/cycle phase. */
   progress: number;
   facing: 1 | -1;
@@ -218,6 +223,14 @@ interface Beat {
   reps: number;
   /** The human answers this beat, once: what they answer, and a key unique to it. */
   answer?: { answer: HumanAnswer; key: string };
+  /** Said to (or heard from) this worker of the session; see `Segment.to`. */
+  to?: string;
+  /** Hearing `to` out; see `Segment.hear`. */
+  hear?: boolean;
+  /** Director time it was queued: what `to` has said since counts as heard. */
+  queuedAt: number;
+  /** Director time it first waited at the head of the queue for `to` to be there. */
+  heldSince?: number;
 }
 
 /** Everything a worker will still perform: the current beat, then the queue. */
@@ -338,6 +351,8 @@ interface WorkerAgent extends Body {
   departed: boolean;
   /** The last event this worker performed; context for the next one. */
   lastEvent?: AgentopiaEvent;
+  /** When each worker of the session last finished saying something to this one. */
+  heard: Map<string, number>;
 }
 
 /**
@@ -410,6 +425,14 @@ const PACE_PAUSE_MS = 1200;
 export const TEMPO_PER_BEAT = 0.35;
 export const TEMPO_MAX = 2;
 const BUBBLE_MS = 3500;
+/**
+ * The longest a line said to someone waits for them to be there and free to
+ * hear it (a helper still walking in, a lead still busy), before it is said
+ * anyway.
+ */
+const AWAIT_MS = 10_000;
+/** The longest anyone stands hearing someone out who has yet to say anything. */
+const HEAR_MAX_MS = 8000;
 const LAG_HURRY_MS = 2000;
 const LAG_SPRINT_MS = 6000;
 /**
@@ -686,10 +709,17 @@ export class Director {
     if (!choreography) {
       return;
     }
+    // A goodbye is said once: a helper already on its way out (its hand-back
+    // and its stop both say it is done) has nothing more to stage.
+    if (choreography.departs && run.workers.get(event.worker)?.departing) {
+      return;
+    }
     for (const id of this.targetsFor(run, choreography, event)) {
       this.perform(run, choreography, event, id);
     }
-    if (choreography.lead) {
+    // The lead stages alongside only someone who is there: no briefing for a
+    // helper with no spot to stand at, no thanks to one never seen.
+    if (choreography.lead && run.workers.has(event.worker)) {
       const lead = this.ensureWorker(run, LEAD_WORKER, undefined, false);
       if (lead) {
         const ctx = this.contextFor(run, event, lead);
@@ -921,6 +951,9 @@ export class Director {
       answer: segment.answer
         ? { answer: segment.answer, key: `${eventTs}#${++this.answers}` }
         : undefined,
+      to: segment.to,
+      hear: segment.hear,
+      queuedAt: this.clock.now(),
     };
   }
 
@@ -1029,6 +1062,7 @@ export class Director {
           state: worker.state,
           station: worker.station,
           bubble: worker.bubbleUntil > now ? worker.bubble : undefined,
+          to: worker.current?.to && PERFORMING.has(worker.state) ? worker.current.to : undefined,
           progress: worker.mind ? this.idleProgress(worker, now) : this.beatProgress(worker, now),
           facing: worker.facing,
           stress,
@@ -1136,9 +1170,14 @@ export class Director {
       if (
         worker.current.openSlots.size === 0 &&
         worker.beatPlayedMs >= minMs &&
+        this.heardOut(run, worker, worker.current, now) &&
         this.loopDone(worker)
       ) {
         run.playedEventTs = Math.max(run.playedEventTs, worker.current.eventTs);
+        if (worker.current.to && worker.current.state === 'talking') {
+          // Said: whoever it was said to has heard it.
+          run.workers.get(worker.current.to)?.heard.set(worker.id, now);
+        }
         if (worker.current.answer) {
           // Answered: nothing to linger for, straight back to the desk.
           worker.emptySince = now - LINGER_MS - 1;
@@ -1150,7 +1189,12 @@ export class Director {
 
     // New work waits for what the worker is doing between beats to come to a
     // natural stop: a pacing leg lands, a swivel comes back round.
-    if (!worker.current && worker.queue.length > 0 && this.readyForWork(worker)) {
+    if (
+      !worker.current &&
+      worker.queue.length > 0 &&
+      this.readyForWork(worker) &&
+      this.listenerReady(run, worker, worker.queue[0], now)
+    ) {
       worker.emptySince = null;
       worker.pace = null;
       worker.current = worker.queue.shift();
@@ -1236,7 +1280,7 @@ export class Director {
     worker.pos = { ...worker.target };
 
     // Through the door and gone — but only once the last beat is done.
-    if (worker.departing && !worker.current) {
+    if (worker.departing && !worker.current && worker.queue.length === 0) {
       worker.departed = true;
       worker.state = 'walking';
       return;
@@ -1252,6 +1296,11 @@ export class Director {
         worker.current.said = true;
         worker.bubble = worker.current.bubble;
         worker.bubbleUntil = now + BUBBLE_MS;
+        // A reply goes up as the line it answers comes down.
+        const listener = worker.current.to ? run.workers.get(worker.current.to) : undefined;
+        if (listener && !listener.current?.openSlots.size) {
+          listener.bubbleUntil = Math.min(listener.bubbleUntil, now);
+        }
       }
       worker.state = worker.current.state;
       worker.station = worker.current.station;
@@ -1370,6 +1419,49 @@ export class Director {
     }
     worker.pace = { spots: ends, to: 0, legs: LEAD_PACE_LEGS, pauseUntil: null };
     worker.target = { ...ends[0] };
+  }
+
+  /**
+   * Whether a line said to someone can be said now: they are there, at their
+   * spot, and free to hear it (doing nothing else, or already hearing this
+   * worker out). Someone leaving, or gone, is not waited for; nor is anyone
+   * for longer than `AWAIT_MS`.
+   */
+  private listenerReady(run: SessionRun, worker: WorkerAgent, beat: Beat, now: number): boolean {
+    if (!beat.to || beat.hear) {
+      return true;
+    }
+    const listener = run.workers.get(beat.to);
+    if (!listener || listener.departing || listener.departed) {
+      return true;
+    }
+    const there = dist(listener.pos, listener.target) < 0.05;
+    const free =
+      !listener.current || (listener.current.hear === true && listener.current.to === worker.id);
+    if (there && free) {
+      return true;
+    }
+    beat.heldSince ??= now;
+    return now - beat.heldSince >= AWAIT_MS;
+  }
+
+  /**
+   * Whether someone hearing another out has heard them: they have said
+   * something to it since the beat was queued, or gone, or kept it waiting
+   * longer than `HEAR_MAX_MS`.
+   */
+  private heardOut(run: SessionRun, worker: WorkerAgent, beat: Beat, now: number): boolean {
+    if (!beat.hear || !beat.to) {
+      return true;
+    }
+    const speaker = run.workers.get(beat.to);
+    if (!speaker || speaker.departed) {
+      return true;
+    }
+    if ((worker.heard.get(beat.to) ?? -Infinity) >= beat.queuedAt) {
+      return true;
+    }
+    return now - worker.beatStartedAt >= HEAR_MAX_MS;
   }
 
   /**
@@ -1594,6 +1686,7 @@ export class Director {
       departing: false,
       sentOff: false,
       departed: false,
+      heard: new Map(),
     };
     const home = this.homeOf(run, worker);
     worker.pos = instant ? { ...home } : { ...(donor?.pos ?? STATIONS.door.spot) };

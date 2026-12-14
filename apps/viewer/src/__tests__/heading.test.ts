@@ -88,6 +88,22 @@ describe('headings', () => {
     expect(restingHeading(lead, [lead, helper])).toBe('+y');
   });
 
+  it('turns a lead and a helper talking to each other face to face, nearer helpers or not', () => {
+    const lead = actor({ pos: { ...seat }, state: 'waiting', station: 'own_desk', to: 'h2' });
+    const near = actor({ id: 'h1', worker: 'h1', role: 'helper', pos: DESKS[0].helpers[0] });
+    const far = actor({
+      id: 'h2',
+      worker: 'h2',
+      role: 'helper',
+      pos: DESKS[0].helpers[1],
+      state: 'talking',
+      to: 'lead',
+    });
+    expect(restingHeading(lead, [lead, near, far])).toBe('+y');
+    // The helper behind the lead faces back up at it: its back to us.
+    expect(restingHeading(far, [lead, near, far])).toBe('-y');
+  });
+
   it('keeps its last heading when nothing says otherwise', () => {
     const loose = actor({ pos: { x: 12.7, y: 6.6 } });
     expect(nextHeading(loose, { x: 12.7, y: 6.6 }, '-x', [])).toBe('-x');

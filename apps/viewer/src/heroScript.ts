@@ -405,6 +405,23 @@ const HELPER_BRIEFS: Record<HelperType, ReadonlyArray<(t: HeroTask, rng: Rng) =>
   ],
 };
 
+/** What a helper of each type reports back to its lead, for a task, before it leaves. */
+const HELPER_REPORTS: Record<HelperType, ReadonlyArray<(t: HeroTask, rng: Rng) => string>> = {
+  Explore: [
+    (t, rng) => `found it: ${fileName(pick(rng, t.read))} is where it starts`,
+    (t, rng) => `${pick(rng, t.search)} turns up in ${2 + Math.floor(rng() * 5)} places`,
+    (t, rng) => `only ${fileName(pick(rng, t.edit))} touches it`,
+  ],
+  Plan: [
+    (t, rng) => `start with ${fileName(pick(rng, t.edit))}, then the tests`,
+    () => 'three steps, smallest first',
+  ],
+  'general-purpose': [
+    (t, rng) => `${fileName(pick(rng, t.edit))} looks fine to me`,
+    () => 'all green here',
+  ],
+};
+
 /** One event of a session, at an offset into the chunk being written. */
 interface Beat {
   at: number;
@@ -525,7 +542,11 @@ class TurnWriter {
           ...(rng() < 0.5 ? [['read', pick(rng, t.edit)] as Call] : []),
         ];
         const done = this.sequence(start + 800, digs, helper);
-        this.emit(done + 300, { kind: 'worker.stop', worker: helper });
+        this.emit(done + 300, {
+          kind: 'worker.stop',
+          worker: helper,
+          meta: { text: pick(rng, HELPER_REPORTS[type])(t, rng) },
+        });
         until = Math.max(until, done + 300);
       }
       at = until + 700;

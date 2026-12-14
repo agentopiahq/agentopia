@@ -28,7 +28,22 @@ export interface Worker {
   tools: Record<string, ToolRef>;
   toolCount: number;
   failures: number;
+  /** What it was asked to do, when the call that brought it in said (see `Delegation`). */
+  brief?: string;
 }
+
+/**
+ * A call handing work to a helper (`meta.spawns` on a `tool.start`), not yet
+ * matched to the helper it brings in. The helper's own start says nothing of
+ * what it was asked, so it takes its brief from the oldest one of its type.
+ */
+export interface Delegation {
+  brief: string;
+  type: string;
+}
+
+/** At most this many briefs wait for a helper; a call whose helper never came is forgotten. */
+const MAX_DELEGATIONS = 8;
 
 /**
  * The key a tool call occupies while in flight.
@@ -89,6 +104,8 @@ export interface SessionState {
    */
   beforeCompact?: SessionPhase;
   workers: Record<string, Worker>;
+  /** Helpers asked for and not yet arrived, oldest first. Absent when none. */
+  delegations?: Delegation[];
   tasks: Task[];
   counters: SessionCounters;
 }
@@ -164,6 +181,40 @@ function patchWorker(
     return workers;
   }
   return { ...workers, [id]: patch(worker) };
+}
+
+/** Note a call that hands work to a helper, with what it asks. */
+function delegated(state: SessionState, event: AgentopiaEvent): Delegation[] | undefined {
+  const type = event.meta?.spawns;
+  const brief = event.tool?.detail?.trim();
+  if (typeof type !== 'string' || !brief) {
+    return state.delegations;
+  }
+  return [...(state.delegations ?? []), { brief, type }].slice(-MAX_DELEGATIONS);
+}
+
+/**
+ * A helper arrives: the oldest call that asked for one of its type is the one
+ * that brought it in, and what that call asked is its brief.
+ */
+function arrived(state: SessionState, event: AgentopiaEvent): SessionState {
+  const workers = withWorker(state, event);
+  const pending = state.delegations ?? [];
+  const i =
+    event.worker === LEAD_WORKER ? -1 : pending.findIndex((d) => d.type === event.workerType);
+  if (i < 0 || workers[event.worker].brief) {
+    return { ...state, workers };
+  }
+  const rest = pending.filter((_, j) => j !== i);
+  const { delegations: _was, ...without } = state;
+  return {
+    ...without,
+    ...(rest.length > 0 ? { delegations: rest } : {}),
+    workers: patchWorker(workers, event.worker, (worker) => ({
+      ...worker,
+      brief: pending[i].brief,
+    })),
+  };
 }
 
 function nameFrom(event: AgentopiaEvent): string | undefined {
@@ -243,7 +294,7 @@ export function reduce(state: SessionState, event: AgentopiaEvent): SessionState
       };
 
     case 'worker.start':
-      return { ...base, phase: 'working', workers: withWorker(base, event) };
+      return { ...arrived(base, event), phase: 'working' };
 
     case 'worker.stop':
       // A stop from a worker never seen to start, mid-compaction, is the
@@ -259,8 +310,10 @@ export function reduce(state: SessionState, event: AgentopiaEvent): SessionState
       if (!tool) {
         return { ...base, phase: 'working', workers };
       }
+      const delegations = delegated(base, event);
       return {
         ...base,
+        ...(delegations ? { delegations } : {}),
         phase: 'working',
         workers: patchWorker(workers, event.worker, (worker) => ({
           ...worker,
