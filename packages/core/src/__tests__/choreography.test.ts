@@ -290,16 +290,18 @@ describe('defaultChoreography', () => {
       station: 'own_desk',
       state: 'waiting',
       minMs: REPLY_MS,
+      talk: 'reply',
       to: LEAD_WORKER,
       hear: true,
     });
-    expect(ack).toMatchObject({ state: 'talking', to: LEAD_WORKER });
+    expect(ack).toMatchObject({ state: 'talking', talk: 'reply', to: LEAD_WORKER });
     expect(ACKS).toContain(ack.bubble);
     expect(choreography.lead!(context)).toEqual([
       {
         station: 'own_desk',
         state: 'talking',
         minMs: TALK_MS,
+        talk: 'line',
         bubble: briefFor(context.event),
         to: 'a1',
         show: true,
@@ -363,13 +365,14 @@ describe('defaultChoreography', () => {
         station: 'own_desk',
         state: 'talking',
         minMs: TALK_MS,
+        talk: 'line',
         bubble: 'Found 16 files',
         to: LEAD_WORKER,
       },
     ]);
     const [hear, thanks] = choreography.lead!(context);
-    expect(hear).toMatchObject({ state: 'waiting', to: 'a1', hear: true });
-    expect(thanks).toMatchObject({ state: 'talking', to: 'a1' });
+    expect(hear).toMatchObject({ state: 'waiting', talk: 'reply', to: 'a1', hear: true });
+    expect(thanks).toMatchObject({ state: 'talking', talk: 'reply', to: 'a1' });
     expect(THANKS).toContain(thanks.bubble);
     expect(REPORTS).toContain(reportFor(ctx({ kind: 'worker.stop', worker: 'a1' }).event));
   });

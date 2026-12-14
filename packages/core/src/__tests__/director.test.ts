@@ -588,9 +588,9 @@ describe('Director helpers', () => {
     expect(briefing).toBeGreaterThanOrEqual(TALK_MS - 100);
   });
 
-  it('plays a brief slower at a slower talk pace, however much work piles up behind it', () => {
-    const pace = 2.5;
-    const { clock, director } = setup({ talkPace: pace });
+  it('holds a brief as long as the view says, however much work piles up behind it', () => {
+    const lineMs = 4500;
+    const { clock, director } = setup({ talk: { lineMs, replyMs: 3600 } });
     director.ingest(ev('worker.start', { worker: 'a1', meta: { brief: 'find the flaky test' } }));
     // Work piles up behind it while the helper walks in.
     for (let i = 0; i < 4; i++) {
@@ -599,9 +599,35 @@ describe('Director helpers', () => {
     const brief = heldFor(
       director,
       clock,
-      (f) => actor(f, LEAD_WORKER).bubble === 'find the flaky test'
+      (f) => actor(f, LEAD_WORKER).to === 'a1' && actor(f, LEAD_WORKER).state === 'talking'
     );
-    expect(brief).toBeGreaterThanOrEqual(TALK_MS * pace - 100);
+    expect(brief).toBeGreaterThanOrEqual(lineMs - 50);
+    expect(brief).toBeLessThan(lineMs + CYCLE_MS.talking);
+  });
+
+  it("gives the human's answer as long as a helper's reply", () => {
+    const talk = { lineMs: 4500, replyMs: 3600 };
+    const answering = setup({ talk });
+    answering.director.ingest(toolStart({ ts: 1000 }, { id: 'b1', name: 'Bash', kind: 'execute' }));
+    answering.director.ingest(
+      ev('approval.request', {
+        ts: 1100,
+        tool: { name: 'Bash', kind: 'execute', status: 'pending' },
+      })
+    );
+    until(answering.director, answering.clock, (f) => actor(f, LEAD_WORKER).bubble !== undefined);
+    answering.director.ingest(toolEnd({ ts: 1200 }, { id: 'b1', name: 'Bash', kind: 'execute' }));
+    const answer = heldFor(answering.director, answering.clock, (f) => f.human.progress > 0);
+
+    const replying = setup({ talk });
+    replying.director.ingest(ev('worker.start', { worker: 'a1' }));
+    const reply = heldFor(
+      replying.director,
+      replying.clock,
+      (f) => find(f, 'a1')?.state === 'talking'
+    );
+    expect(Math.abs(answer - talk.replyMs)).toBeLessThanOrEqual(100);
+    expect(Math.abs(reply - talk.replyMs)).toBeLessThanOrEqual(100);
   });
 
   it('has a helper report back to its lead before it leaves, and the lead thank it', () => {

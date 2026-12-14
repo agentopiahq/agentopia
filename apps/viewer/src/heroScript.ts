@@ -1,10 +1,9 @@
 import {
-  ANSWER_MS,
   AgentopiaEvent,
+  CYCLE_MS,
   LEAD_WORKER,
-  REPLY_MS,
   Rng,
-  TALK_MS,
+  TalkTiming,
   ToolKind,
   ToolStatus,
 } from '@agentopia/core';
@@ -29,14 +28,24 @@ export const HERO_EPOCH = 1_000_000;
 export const HERO_SLOTS = 3;
 
 /**
- * How many times slower the hero plays conversations than the floor does
- * (`DirectorOptions.talkPace`): a lead briefing its helpers and hearing them
- * report back, and a lead asking the human and getting an answer. Visitors
- * are there to follow along, not to keep up.
+ * A line of conversation in the hero, in ms: a lead briefing a helper, a
+ * helper reporting back, a lead asking the human. Five of the mouth's loops.
  */
-export const HERO_TALK_PACE = 2.5;
-/** A line said and its reply, at the hero's pace. */
-const EXCHANGE_MS = (TALK_MS + REPLY_MS) * HERO_TALK_PACE;
+export const HERO_LINE_MS = 5 * CYCLE_MS.talking;
+/**
+ * A reply in the hero, in ms: a helper's "on it!", a lead's thanks, and the
+ * human's answer, all alike. Four of the mouth's loops: a spoken reply always
+ * finishes its last one, so a reply lasts a whole number of them.
+ */
+export const HERO_REPLY_MS = 4 * CYCLE_MS.talking;
+/**
+ * How long the hero holds its conversations (`DirectorOptions.talk`): a good
+ * deal slower than the floor, since visitors are there to follow along, not
+ * to keep up.
+ */
+export const HERO_TALK: TalkTiming = { lineMs: HERO_LINE_MS, replyMs: HERO_REPLY_MS };
+/** A line said and its reply. */
+const EXCHANGE_MS = HERO_LINE_MS + HERO_REPLY_MS;
 /** About how long a helper takes to walk in from the door to its lead's desk. */
 const WALK_IN_MS = 5000;
 
@@ -501,16 +510,16 @@ class TurnWriter {
     this.emit(at, { kind: 'tool.start', worker, tool: tool('in_progress') });
     this.emit(at + 200, { kind: 'approval.request', worker, tool: tool('pending') });
     // Long enough for the walk over and the ask to be heard out.
-    const decided = at + 200 + between(this.rng, 4500, 7000) + TALK_MS * HERO_TALK_PACE;
+    const decided = at + 200 + between(this.rng, 4500, 7000) + HERO_LINE_MS;
     if (this.rng() < 0.2) {
       this.emit(decided, { kind: 'approval.denied', worker, tool: tool('pending') });
       this.emit(decided + 300, { kind: 'tool.end', worker, tool: tool('failed') });
-      return decided + 300 + ANSWER_MS * HERO_TALK_PACE;
+      return decided + 300 + HERO_REPLY_MS;
     }
     const ms = kind === 'execute' ? between(this.rng, 1200, 2200) : between(this.rng, 600, 1200);
     this.emit(decided + ms, { kind: 'tool.end', worker, tool: tool('completed') });
     // The answer given, and the walk back, before the next thing.
-    return decided + ms + ANSWER_MS * HERO_TALK_PACE;
+    return decided + ms + HERO_REPLY_MS;
   }
 
   /** Calls one after another, a breath between each, returning when the last ends. */

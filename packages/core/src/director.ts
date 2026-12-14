@@ -1,5 +1,4 @@
 import {
-  ANSWER_MS,
   ActorSnapshot,
   ActorState,
   AnimationContext,
@@ -7,8 +6,10 @@ import {
   EventChoreography,
   HumanAnswer,
   PerformState,
+  REPLY_MS,
   Segment,
   SegmentRelease,
+  TALK_MS,
   choreographyFor,
 } from './choreography';
 import { Clock, Rng } from './clock';
@@ -232,7 +233,7 @@ interface Beat {
   hear?: boolean;
   /** Pointed out on the monitor; see `Segment.show`. */
   show?: boolean;
-  /** A line of a conversation, played at `DirectorOptions.talkPace`. */
+  /** Part of a conversation (`Segment.talk`), held as `DirectorOptions.talk` says. */
   talk: boolean;
   /** Director time it first waited at the head of the queue for `to` to be there. */
   heldSince?: number;
@@ -539,15 +540,25 @@ export interface DirectorOptions {
    */
   idleLife?: { residents: number; pets?: readonly PetKind[] };
   /**
-   * How many times slower conversations play: every line a lead and its
-   * helpers say to each other, and a lead's ask of the human and the human's
-   * answer, is held up this much longer (and waited on this much longer),
-   * and a backlog never hurries it or skips it. For
-   * a view that people watch to follow along, like the website's hero. Left
-   * out, 1: the floor keeps up with the agents.
+   * How long conversations are held: each line a lead and its helpers say to
+   * each other, and a lead's ask of the human, for `lineMs`; each reply (and
+   * the human's answer) for `replyMs` (see `Segment.talk`). Slower than
+   * `TALK_TIMING`, the waits for a listener scale with it, and a backlog
+   * never hurries a conversation or skips it: for a view people watch to
+   * follow along, like the website's hero. Left out, `TALK_TIMING`: the floor
+   * keeps up with the agents.
    */
-  talkPace?: number;
+  talk?: TalkTiming;
 }
+
+/** How long a line of conversation and a reply are held, in ms. */
+export interface TalkTiming {
+  lineMs: number;
+  replyMs: number;
+}
+
+/** The floor's conversations: as quick as the agents' own exchanges. */
+export const TALK_TIMING: TalkTiming = { lineMs: TALK_MS, replyMs: REPLY_MS };
 
 /**
  * The idle life every office view runs: six avatars about at all times, and
@@ -623,8 +634,10 @@ export class Director {
   /** The office pets, made on the first frame. */
   private petLife: PetLife | null = null;
   private readonly petKinds: readonly PetKind[];
-  /** See `DirectorOptions.talkPace`. */
-  private readonly talkPace: number;
+  /** See `DirectorOptions.talk`. */
+  private readonly talk: TalkTiming;
+  /** How many times slower than the floor's its conversations are: the waits for them scale by it. */
+  private readonly talkSlow: number;
 
   constructor(options: DirectorOptions) {
     this.clock = options.clock;
@@ -632,20 +645,21 @@ export class Director {
     this.choreography = options.choreography ?? null;
     this.headcount = Math.max(0, options.idleLife?.residents ?? 0);
     this.petKinds = options.idleLife?.pets ?? [];
-    this.talkPace = Math.max(1, options.talkPace ?? 1);
+    this.talk = options.talk ?? TALK_TIMING;
+    this.talkSlow = Math.max(1, this.talk.lineMs / TALK_MS);
     this.human = new HumanLife(
       this.headcount > 0 ? this.rng : null,
       this.clock.now(),
-      ANSWER_MS * this.talkPace
+      this.talk.replyMs
     );
   }
 
   /**
    * How fast a worker's animation and dwell run: its backlog's tempo, except
-   * in a line of a conversation played slow on purpose (`talkPace`).
+   * in a line of a conversation played slow on purpose (`talk`).
    */
   private tempoOf(worker: WorkerAgent): number {
-    if (this.talkPace > 1 && worker.current?.talk && PERFORMING.has(worker.state)) {
+    if (this.talkSlow > 1 && worker.current?.talk && PERFORMING.has(worker.state)) {
       return 1;
     }
     return tempoFor(worker);
@@ -975,13 +989,16 @@ export class Director {
   }
 
   private beatFor(segment: Segment, eventTs: number): Beat {
-    // Said to someone, or to the human, or the human's answer: a conversation.
-    const talk = segment.to !== undefined || segment.station === 'human';
     return {
       station: segment.station,
       state: segment.state,
-      minMs: talk ? segment.minMs * this.talkPace : segment.minMs,
-      talk,
+      minMs:
+        segment.talk === 'line'
+          ? this.talk.lineMs
+          : segment.talk === 'reply'
+            ? this.talk.replyMs
+            : segment.minMs,
+      talk: segment.talk !== undefined,
       eventTs,
       openSlots: new Set(segment.openSlot ? [segment.openSlot] : []),
       bubble: segment.bubble,
@@ -1339,7 +1356,7 @@ export class Director {
       if (worker.current.bubble && !worker.current.said) {
         worker.current.said = true;
         worker.bubble = worker.current.bubble;
-        worker.bubbleUntil = now + (worker.current.talk ? BUBBLE_MS * this.talkPace : BUBBLE_MS);
+        worker.bubbleUntil = now + (worker.current.talk ? BUBBLE_MS * this.talkSlow : BUBBLE_MS);
         // A reply goes up as the line it answers comes down; not a line
         // the listener has gone on to say to someone else.
         const listener = worker.current.to ? run.workers.get(worker.current.to) : undefined;
@@ -1492,7 +1509,7 @@ export class Director {
       return true;
     }
     beat.heldSince ??= now;
-    return now - beat.heldSince >= AWAIT_MS * this.talkPace;
+    return now - beat.heldSince >= AWAIT_MS * this.talkSlow;
   }
 
   /**
@@ -1511,7 +1528,7 @@ export class Director {
     if ((worker.heard.get(beat.to) ?? -Infinity) >= beat.eventTs) {
       return true;
     }
-    return now - worker.beatStartedAt >= HEAR_MAX_MS * this.talkPace;
+    return now - worker.beatStartedAt >= HEAR_MAX_MS * this.talkSlow;
   }
 
   /**
@@ -1558,7 +1575,7 @@ export class Director {
     }
     const last = worker.queue[worker.queue.length - 1];
     // Conversations played slow on purpose are there to be followed: they stay.
-    const kept = (beat: Beat): boolean => beat === last || (this.talkPace > 1 && beat.talk);
+    const kept = (beat: Beat): boolean => beat === last || (this.talkSlow > 1 && beat.talk);
     for (const beat of worker.queue) {
       if (!kept(beat)) {
         run.playedEventTs = Math.max(run.playedEventTs, beat.eventTs);

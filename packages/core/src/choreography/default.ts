@@ -1,3 +1,4 @@
+import { CYCLE_MS } from '../cycles';
 import { AgentopiaEvent, LEAD_WORKER, ToolKind } from '../events';
 import { SessionState, inFlight } from '../state';
 import {
@@ -25,10 +26,12 @@ export const MIN_WORK_MS = 900;
 export const SLUMP_MS = 1400;
 /** A line of conversation: the briefing, the sign-off, the request. */
 export const TALK_MS = 1500;
-/** A short reply: a helper's "on it!", a lead's "thanks!". */
-export const REPLY_MS = 1100;
-/** How long the human takes to answer a lead who asked them something: a nod, a thumbs up, a word. */
-export const ANSWER_MS = 1800;
+/**
+ * A short reply: a helper's "on it!", a lead's "thanks!", and the human's
+ * answer to a lead who asked them something (a nod, a thumbs up, a word).
+ * Two of the mouth's loops, so a reply said and a reply nodded last as long.
+ */
+export const REPLY_MS = 2 * CYCLE_MS.talking;
 /** The longest ask that fits the bubble; a longer one has its detail cut. */
 const ASK_CHARS = 46;
 
@@ -273,7 +276,7 @@ function answeredNo(event: AgentopiaEvent): SegmentRelease {
 
 /** The lead stands at the human and hears the answer. */
 function hearing(answer: HumanAnswer): Segment {
-  return { station: 'human', state: 'waiting', minMs: ANSWER_MS, answer };
+  return { station: 'human', state: 'waiting', minMs: REPLY_MS, talk: 'reply', answer };
 }
 
 export const defaultChoreography: ChoreographyRegistry = {
@@ -312,11 +315,19 @@ export const defaultChoreography: ChoreographyRegistry = {
   'worker.start': {
     enters: true,
     main: ({ event }): Segment[] => [
-      { station: 'own_desk', state: 'waiting', minMs: REPLY_MS, to: LEAD_WORKER, hear: true },
+      {
+        station: 'own_desk',
+        state: 'waiting',
+        minMs: REPLY_MS,
+        talk: 'reply',
+        to: LEAD_WORKER,
+        hear: true,
+      },
       {
         station: 'own_desk',
         state: 'talking',
         minMs: REPLY_MS,
+        talk: 'reply',
         bubble: pickOf(event.worker, ACKS),
         to: LEAD_WORKER,
       },
@@ -326,6 +337,7 @@ export const defaultChoreography: ChoreographyRegistry = {
         station: 'own_desk',
         state: 'talking',
         minMs: TALK_MS,
+        talk: 'line',
         bubble: briefFor(event, session),
         to: event.worker,
         show: true,
@@ -344,16 +356,25 @@ export const defaultChoreography: ChoreographyRegistry = {
         station: 'own_desk',
         state: 'talking',
         minMs: TALK_MS,
+        talk: 'line',
         bubble: reportFor(event),
         to: LEAD_WORKER,
       },
     ],
     lead: ({ event }): Segment[] => [
-      { station: 'own_desk', state: 'waiting', minMs: REPLY_MS, to: event.worker, hear: true },
+      {
+        station: 'own_desk',
+        state: 'waiting',
+        minMs: REPLY_MS,
+        talk: 'reply',
+        to: event.worker,
+        hear: true,
+      },
       {
         station: 'own_desk',
         state: 'talking',
         minMs: REPLY_MS,
+        talk: 'reply',
         bubble: pickOf(event.worker, THANKS),
         to: event.worker,
       },
@@ -430,6 +451,7 @@ export const defaultChoreography: ChoreographyRegistry = {
         station: 'human',
         state: 'talking',
         minMs: TALK_MS,
+        talk: 'line',
         bubble: askFor(ctx.event),
         openSlot: approvalSlot(ctx.event.worker, askedCall(ctx)),
       },

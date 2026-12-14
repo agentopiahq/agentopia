@@ -96,6 +96,14 @@ export interface Segment {
    */
   hear?: boolean;
   /**
+   * Part of a conversation, and which part: a `line` said at length (a
+   * brief, a report, an ask of the human) or a `reply` (an "on it!", a
+   * thanks, the human's answer, or waiting to be told). The director holds
+   * it for the view's own length of that part (`DirectorOptions.talk`) in
+   * place of `minMs`.
+   */
+  talk?: 'line' | 'reply';
+  /**
    * Shown as it is said: at its own desk, the speaker points at its monitor
    * with a pointer, illustrating the line on the screen.
    */
