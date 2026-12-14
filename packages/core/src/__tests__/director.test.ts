@@ -616,6 +616,32 @@ describe('Director idle life', () => {
     expect(awake).toContain(actor(director.frame(), LEAD_WORKER).state);
   });
 
+  it('keeps a helper awake while it works on after the turn ends, and lets the lead nap in its chair', () => {
+    const { clock, director } = setup();
+    director.ingest(ev('worker.start', { worker: 'a1', workerType: 'general-purpose' }));
+    director.ingest(toolStart({ worker: 'a1' }));
+    director.ingest(toolEnd({ worker: 'a1' }));
+    // The lead hands the work to a background agent and ends its turn at once.
+    director.ingest(ev('turn.stop'));
+
+    const helper = new Set<string>();
+    run(director, clock, IDLE_LEAVE_MS - 5000, 500, () => {
+      helper.add(actor(director.frame(), 'a1').state);
+    });
+    expect(helper).not.toContain('napping');
+    expect(['thinking', 'pacing']).toContain(actor(director.frame(), 'a1').state);
+    const lead = actor(director.frame(), LEAD_WORKER);
+    expect(lead.state).toBe('napping');
+    expect(lead.pos).toEqual(deskFor(0));
+    expect(desk(director.frame())).toMatchObject({ phase: 'waiting_on_user', subagents: 1 });
+
+    // Back with its result: it walks out, and the lead sleeps on at its desk.
+    director.ingest(ev('worker.stop', { worker: 'a1' }));
+    const later = run(director, clock, walkMs(6000), 500);
+    expect(find(later, 'a1')).toBeUndefined();
+    expect(actor(later, LEAD_WORKER).pos).toEqual(deskFor(0));
+  });
+
   it('leaves and frees the desk after a long silence, and comes back on the next event', () => {
     const { clock, director } = setup();
     director.ingest(ev('turn.stop'));

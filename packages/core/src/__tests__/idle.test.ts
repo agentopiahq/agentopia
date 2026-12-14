@@ -410,6 +410,22 @@ describe('Director with idle life', () => {
     expect(Math.hypot(lead.pos.x - seat.x, lead.pos.y - seat.y)).toBeLessThan(1);
   });
 
+  it('keeps a lead at its desk while a helper works on after the turn ends', () => {
+    const { clock, director } = office();
+    director.ingest(ev('session.start', 'a'));
+    director.ingest(ev('worker.start', 'a', { worker: 'a1', workerType: 'general-purpose' }));
+    run(director, clock, 4000);
+    director.ingest(ev('turn.stop', 'a'));
+    let wandered = false;
+    const frame = run(director, clock, LEAD_IDLE_AFTER_MS + 60_000, (f) => {
+      wandered = wandered || leads(f)[0].activity !== undefined;
+    });
+    expect(wandered).toBe(false);
+    const lead = leads(frame)[0];
+    const seat = DESKS[frame.desks[0].slot].seat;
+    expect(Math.hypot(lead.pos.x - seat.x, lead.pos.y - seat.y)).toBeLessThan(1);
+  });
+
   it('is deterministic: same seed and clock, same frames', () => {
     const sample = (): string => {
       const { clock, director } = office();
