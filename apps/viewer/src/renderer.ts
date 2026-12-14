@@ -39,6 +39,7 @@ import {
   DESK_STANCE,
   KEY_OFFSETS,
   RIG_SCALE,
+  SCREEN_OFFSETS,
   Vec,
   airborneOf,
   shadowOutline,
@@ -3679,14 +3680,18 @@ export class CartoonRenderer {
 
     const t = at / 1000;
     // Typing, its hands go to where the desk's keys are from this view.
-    let keys: [Vec, Vec] | undefined;
-    if (own) {
-      const key = (o: V3): Vec => {
-        const [kx, ky] = sheetPoint([root[0] + o[0], root[1] + o[1], o[2]], this.yaw);
-        return { x: (kx - x) / RIG_SCALE, y: (ky - y) / RIG_SCALE };
-      };
-      keys = [key(KEY_OFFSETS[0]), key(KEY_OFFSETS[1])];
-    }
+    // Showing a helper something, its pointer goes to where the monitor is.
+    const toRig = (o: V3): Vec => {
+      const [kx, ky] = sheetPoint([root[0] + o[0], root[1] + o[1], o[2]], this.yaw);
+      return { x: (kx - x) / RIG_SCALE, y: (ky - y) / RIG_SCALE };
+    };
+    const keys: [Vec, Vec] | undefined = own
+      ? [toRig(KEY_OFFSETS[0]), toRig(KEY_OFFSETS[1])]
+      : undefined;
+    const screen: [Vec, Vec] | undefined =
+      actor.show && sprite.seat !== null
+        ? [toRig(SCREEN_OFFSETS[0]), toRig(SCREEN_OFFSETS[1])]
+        : undefined;
     // The pose loops on the worker's own animation clock, which the director
     // runs at its tempo and starts over with each state, so the loop drawn is
     // the loop the director waits on; hand-made frames fall back to the
@@ -3696,6 +3701,7 @@ export class CartoonRenderer {
       back: view.back,
       square,
       keys,
+      screen,
       sit: sprite.sit,
       clock: t,
       travel: sprite.travel,

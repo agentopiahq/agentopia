@@ -94,6 +94,11 @@ export interface Segment {
    * worker since it was queued, or has gone, or has kept it waiting too long.
    */
   hear?: boolean;
+  /**
+   * Shown as it is said: at its own desk, the speaker points at its monitor
+   * with a pointer, illustrating the line on the screen.
+   */
+  show?: boolean;
 }
 
 /** Closes an earlier open segment (see `Segment.openSlot`). */

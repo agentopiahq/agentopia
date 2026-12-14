@@ -140,6 +140,8 @@ export interface Actor {
    * session, by `worker` id. The two face each other.
    */
   to?: string;
+  /** Pointing at its monitor as it talks; see `Segment.show`. */
+  show?: boolean;
   /** 0..1 progress through the current beat, for renderer bob/cycle phase. */
   progress: number;
   facing: 1 | -1;
@@ -227,6 +229,8 @@ interface Beat {
   to?: string;
   /** Hearing `to` out; see `Segment.hear`. */
   hear?: boolean;
+  /** Pointed out on the monitor; see `Segment.show`. */
+  show?: boolean;
   /** Director time it was queued: what `to` has said since counts as heard. */
   queuedAt: number;
   /** Director time it first waited at the head of the queue for `to` to be there. */
@@ -953,6 +957,7 @@ export class Director {
         : undefined,
       to: segment.to,
       hear: segment.hear,
+      show: segment.show,
       queuedAt: this.clock.now(),
     };
   }
@@ -1063,6 +1068,7 @@ export class Director {
           station: worker.station,
           bubble: worker.bubbleUntil > now ? worker.bubble : undefined,
           to: worker.current?.to && PERFORMING.has(worker.state) ? worker.current.to : undefined,
+          show: worker.current?.show && worker.state === 'talking' ? true : undefined,
           progress: worker.mind ? this.idleProgress(worker, now) : this.beatProgress(worker, now),
           facing: worker.facing,
           stress,

@@ -5,7 +5,7 @@ import { activityPose, drawProp } from './idlePose';
 import { C, S, SHADOW_DIR, INK as SHEET_INK, V2, V3, hull } from './kit/iso';
 import { MAT, SHEET, mix } from './kit/palette';
 import { ARMREST_Z, SEAT_TOP_Z } from './objects/chair';
-import { DESK_SEAT_GAP, DESK_STANCE, KEYBOARD } from './objects/desk';
+import { DESK_SEAT_GAP, DESK_STANCE, KEYBOARD, MONITOR_SCREEN } from './objects/desk';
 import { Tone, skinFor } from './skins';
 import { features, styled } from './styles/context';
 import { Sweater, knitBand, sweaterFor } from './sweater';
@@ -313,6 +313,8 @@ export interface Pose {
   held: Held | null;
   /** A sheet of paper in the given hand, on its way into a drawer. */
   sheet: 0 | 1 | null;
+  /** A pointer stick in the given hand, its tip at `tip`: showing something on the monitor. */
+  pointer: { hand: 0 | 1; tip: Vec } | null;
   /**
    * Running flat out: the legs gone to a spinning blur under the body, a
    * small wheel of motion lines, in rig space.
@@ -338,6 +340,8 @@ export interface Pose {
 export interface PoseView {
   /** From behind. */
   back?: boolean;
+  /** Where the desk's monitor is, in rig coordinates: two points across its screen. */
+  screen?: readonly [Vec, Vec];
 }
 
 /** A prop held in front of the body, in body-local rig units. */
@@ -578,6 +582,19 @@ function keyOffset(along: number): V3 {
  */
 export const KEY_OFFSETS: readonly [V3, V3] = [keyOffset(0.45), keyOffset(0.85)];
 
+/**
+ * Two points across the monitor's screen, a third of the way in from either
+ * side and a little above its middle, as world offsets from a lead seated at
+ * `DESK_STANCE`: what a pointer is swept between.
+ */
+function screenOffset(along: number): V3 {
+  const sx = MONITOR_SCREEN.x0 + (MONITOR_SCREEN.x1 - MONITOR_SCREEN.x0) * along;
+  const sz = MONITOR_SCREEN.z0 + (MONITOR_SCREEN.z1 - MONITOR_SCREEN.z0) * 0.55;
+  return [sx - DESK_STANCE.x, MONITOR_SCREEN.y - DESK_SEAT_GAP - DESK_STANCE.y, sz];
+}
+
+export const SCREEN_OFFSETS: readonly [V3, V3] = [screenOffset(0.3), screenOffset(0.7)];
+
 /** A world offset in tiles as rig coordinates, from the office's home view. */
 function homeRig([x, y, z]: V3): Vec {
   return {
@@ -587,6 +604,37 @@ function homeRig([x, y, z]: V3): Vec {
 }
 
 const HOME_KEYS: readonly [Vec, Vec] = [homeRig(KEY_OFFSETS[0]), homeRig(KEY_OFFSETS[1])];
+const HOME_SCREEN: readonly [Vec, Vec] = [homeRig(SCREEN_OFFSETS[0]), homeRig(SCREEN_OFFSETS[1])];
+
+/** How far a pointer stick runs past the hand that holds it, behind the grip. */
+const POINTER_BUTT = 2.2;
+
+/**
+ * Talking a helper through it at the desk: the hand on the monitor's side
+ * holds a pointer stick out at the screen, its tip sweeping across it and
+ * back once a loop, tapping at the lines as it goes, while the other hand
+ * rests. The face keeps talking.
+ */
+function present(pose: Pose, t: number, screen: readonly [Vec, Vec]): void {
+  const sweep = 0.5 - 0.5 * Math.cos(t * CHAT);
+  const tap = Math.abs(Math.sin(t * CHAT * 2)) * 1.2;
+  const tip = {
+    x: screen[0].x + (screen[1].x - screen[0].x) * sweep,
+    y: screen[0].y + (screen[1].y - screen[0].y) * sweep + tap,
+  };
+  const side: -1 | 1 = tip.x >= pose.body.x ? 1 : -1;
+  const hand: 0 | 1 = side > 0 ? 1 : 0;
+  const shoulder = { x: pose.body.x + side * SHOULDER_X, y: pose.body.y + SHOULDER_Y };
+  const dx = tip.x - shoulder.x;
+  const dy = tip.y - shoulder.y;
+  const len = Math.hypot(dx, dy) || 1;
+  // The arm out straight toward the screen, as far as it goes, short of the tip.
+  const k = Math.min(ARM_LEN * 1.15, len * 0.55) / len;
+  pose.hands[hand] = reach(pose.body, { x: shoulder.x + dx * k, y: shoulder.y + dy * k }, 1.5);
+  pose.pointer = { hand, tip };
+  pose.point = null;
+  pose.tilt = side * 0.05;
+}
 
 /**
  * Typing at the worker's own desk: turned to face the monitor, leaning in a
@@ -718,6 +766,7 @@ function poseFor(
     chin: null,
     held: null,
     sheet: null,
+    pointer: null,
     wheel: null,
     over: [false, false],
     overBelow: null,
@@ -728,6 +777,10 @@ function poseFor(
     sitting(pose, actor, t, keys, back);
   } else {
     standing(pose, actor, t, atOwnComputer, keys, travel);
+  }
+  // Showing a helper on the monitor what it is to do.
+  if (actor.state === 'talking' && actor.show && view.screen) {
+    present(pose, t, view.screen);
   }
   // Idle, it may be up to something of its own: reading, a coffee, the plants.
   activityPose(pose, actor, t, { reach, shoulderOf, armLength: ARM_LEN }, view);
@@ -984,7 +1037,7 @@ function posed(
   if (k <= 0) {
     return poseFor(actor, t, atOwnComputer, keys, false, false, travel, view);
   }
-  const down = poseFor(actor, t, atOwnComputer, keys, true, back);
+  const down = poseFor(actor, t, atOwnComputer, keys, true, back, undefined, view);
   if (k >= 1) {
     return down;
   }
@@ -1637,6 +1690,29 @@ function drawFront(g: Ctx, pose: Pose, facing: 1 | -1, tone: Tone, sleeve = tone
   }
 }
 
+const POINTER = { m: '#c99a5b', edge: '#7a5230', tip: '#3a3a3a' };
+
+/**
+ * A pointer stick from just behind the hand that grips it out to its tip:
+ * thin, tapering, wooden, with a dark rubber tip. Drawn under the mitten.
+ */
+function drawPointer(g: Ctx, hand: Vec, tip: Vec): void {
+  const len = Math.hypot(tip.x - hand.x, tip.y - hand.y) || 1;
+  const dir = { x: (tip.x - hand.x) / len, y: (tip.y - hand.y) / len };
+  const butt = { x: hand.x - dir.x * POINTER_BUTT, y: hand.y - dir.y * POINTER_BUTT };
+  const stick = taperedLimb(butt, tip, 0, 1.3, 0.7);
+  g.lineJoin = 'round';
+  g.strokeStyle = POINTER.edge;
+  g.lineWidth = CONTOUR * 1.6;
+  g.stroke(stick);
+  g.fillStyle = POINTER.m;
+  g.fill(stick);
+  g.fillStyle = POINTER.tip;
+  g.beginPath();
+  g.arc(tip.x, tip.y, 0.75, 0, Math.PI * 2);
+  g.fill();
+}
+
 /** A sheet of paper held in a mitten, on its way into a drawer. */
 function drawSheet(g: Ctx, hand: Vec, facing: 1 | -1): void {
   const sheet = card({ x: hand.x + facing * 1.4, y: hand.y - 1.6 }, 3.4, 4.2, facing * 0.35, 0.2);
@@ -1716,6 +1792,8 @@ export interface RigView {
   square?: boolean;
   /** Where the desk's keys are, in rig coordinates, while it types there. */
   keys?: readonly [Vec, Vec];
+  /** Where its desk's monitor screen is, in rig coordinates, while it shows something there. */
+  screen?: readonly [Vec, Vec];
   /** How far it has sat down in its desk chair: 0 on its feet, 1 seated. */
   sit?: number;
   /**
@@ -1802,7 +1880,7 @@ export class AgentRig {
     this.ensure(resolution);
     const sit = view.sit ?? 0;
     const clock = view.clock ?? t;
-    const from: PoseView = { back: view.back === true };
+    const from: PoseView = { back: view.back === true, screen: view.screen };
     let pose = posed(
       actor,
       t,
@@ -1864,6 +1942,9 @@ export class AgentRig {
       drawWheel(g, pose.wheel, tone);
     }
     // Behind the mitten that holds it.
+    if (pose.pointer) {
+      drawPointer(g, pose.hands[pose.pointer.hand], pose.pointer.tip);
+    }
     if (pose.sheet !== null) {
       drawSheet(g, pose.hands[pose.sheet], actor.facing);
     }

@@ -302,6 +302,7 @@ describe('defaultChoreography', () => {
         minMs: TALK_MS,
         bubble: briefFor(context.event),
         to: 'a1',
+        show: true,
       },
     ]);
     expect(BRIEFS.Explore).toContain(briefFor(context.event));

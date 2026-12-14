@@ -328,6 +328,7 @@ export const defaultChoreography: ChoreographyRegistry = {
         minMs: TALK_MS,
         bubble: briefFor(event, session),
         to: event.worker,
+        show: true,
       },
     ],
   },

@@ -531,7 +531,8 @@ describe('Director helpers', () => {
 
     const briefed = until(director, clock, (f) => actor(f, LEAD_WORKER).bubble !== undefined);
     expect(actor(briefed, LEAD_WORKER).bubble).toBe('find the flaky test');
-    expect(actor(briefed, LEAD_WORKER).to).toBe('a1');
+    // Talked through on the lead's monitor.
+    expect(actor(briefed, LEAD_WORKER)).toMatchObject({ state: 'talking', to: 'a1', show: true });
     expectNear(actor(briefed, 'a1').pos, helperSpot(0, 0));
     expect(actor(briefed, 'a1')).toMatchObject({ state: 'waiting', to: LEAD_WORKER });
 
@@ -540,6 +541,7 @@ describe('Director helpers', () => {
     expect(actor(answered, 'a1')).toMatchObject({ state: 'talking', to: LEAD_WORKER });
     expect(ACKS).toContain(actor(answered, 'a1').bubble);
     expect(actor(answered, LEAD_WORKER).bubble).toBeUndefined();
+    expect(actor(answered, 'a1').show).toBeUndefined();
   });
 
   it('has a helper report back to its lead before it leaves, and the lead thank it', () => {
@@ -557,6 +559,8 @@ describe('Director helpers', () => {
 
     const thanked = until(director, clock, (f) => actor(f, LEAD_WORKER).bubble !== undefined);
     expect(THANKS).toContain(actor(thanked, LEAD_WORKER).bubble);
+    // Thanks are just said, not shown on the monitor.
+    expect(actor(thanked, LEAD_WORKER).show).toBeUndefined();
     run(director, clock, walkMs(8000));
     expect(find(director.frame(), 'a1')).toBeUndefined();
   });
