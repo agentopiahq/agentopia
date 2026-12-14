@@ -7,6 +7,7 @@
 
 <p align="left">
   <a href="https://www.agentopia.town?utm_source=github_readme"><img src="https://img.shields.io/badge/website-www.agentopia.town-blue" alt="website"></a>&nbsp;
+  <a href="https://www.npmjs.com/package/agentopiahq"><img src="https://img.shields.io/npm/v/agentopiahq?color=green" alt="npm"></a>&nbsp;
   <a href="https://www.claudepluginhub.com/plugins/agentopiahq-agentopia-plugins-claude"><img src="https://www.claudepluginhub.com/badge/agentopiahq-agentopia-plugins-claude" alt="claude plugin hub"></a>
 </p>
 
