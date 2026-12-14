@@ -1,5 +1,17 @@
 # agentopiahq
 
+## 0.7.0 - 2026-12-14
+
+### Minor Changes
+
+- [#132](https://github.com/agentopiahq/agentopia/pull/132) [`1273575`](https://github.com/agentopiahq/agentopia/commit/127357511036a86d178bbcec2288da64c496fb12) - A lead and its helpers now talk to each other, face to face. The lead waits for a new helper to walk in, turns to it and says what it was asked to do (the subagent's own task description), pointing it out on its monitor with a pointer, and the helper answers that it is on it. When the helper is done it reports back with how its report starts, the lead thanks it, and only then does it leave. Before, the brief was said to nobody, often after the helper had gone, and the report was never said at all.
+
+### Patch Changes
+
+- [#132](https://github.com/agentopiahq/agentopia/pull/132) [`1273575`](https://github.com/agentopiahq/agentopia/commit/127357511036a86d178bbcec2288da64c496fb12) - A lead's question to you stays up for the whole line when you say yes straight away, instead of vanishing a second later.
+
+- [#131](https://github.com/agentopiahq/agentopia/pull/131) [`b5953c7`](https://github.com/agentopiahq/agentopia/commit/b5953c7a0c17bcdf2bc99ed67e035382a3ce1528) - A session whose turn has ended while its subagents work on in the background no longer looks finished. Its helpers keep working at the desk instead of falling asleep, and its lead stays at the desk, dozing in its chair once things go quiet, instead of wandering off, until the last helper reports back.
+
 ## 0.6.0 - 2026-12-05
 
 ### Minor Changes
