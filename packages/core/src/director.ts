@@ -1424,7 +1424,8 @@ export class Director {
   /**
    * Whether a line said to someone can be said now: they are there, at their
    * spot, and free to hear it (doing nothing else, or already hearing this
-   * worker out). Someone leaving, or gone, is not waited for; nor is anyone
+   * worker out). An answer to something they have just said is said at once,
+   * free or not. Someone leaving, or gone, is not waited for; nor is anyone
    * for longer than `AWAIT_MS`.
    */
   private listenerReady(run: SessionRun, worker: WorkerAgent, beat: Beat, now: number): boolean {
@@ -1436,8 +1437,11 @@ export class Director {
       return true;
     }
     const there = dist(listener.pos, listener.target) < 0.05;
+    const answering = (worker.heard.get(beat.to) ?? -Infinity) >= beat.queuedAt;
     const free =
-      !listener.current || (listener.current.hear === true && listener.current.to === worker.id);
+      answering ||
+      !listener.current ||
+      (listener.current.hear === true && listener.current.to === worker.id);
     if (there && free) {
       return true;
     }
