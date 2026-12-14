@@ -8,7 +8,7 @@ import {
 } from '@agentopia/core';
 
 import { mountCredits } from './credits/credits';
-import { HERO_EPOCH, HeroScript } from './heroScript';
+import { HERO_EPOCH, HERO_TALK_PACE, HeroScript } from './heroScript';
 import { mockContextGlance, mockContextReport } from './mockContext';
 import { mockSessionBoard } from './mockSessions';
 import { mockUsageReport } from './mockUsage';
@@ -57,6 +57,8 @@ export function mountHero(host: HTMLElement, options: HeroOptions = {}): () => v
     rng,
     choreography: choreographyFor('claude'),
     idleLife: OFFICE_IDLE_LIFE,
+    // Slow enough to follow a lead briefing its helpers, or asking you.
+    talkPace: HERO_TALK_PACE,
   });
 
   let seq = 0;

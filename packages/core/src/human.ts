@@ -204,11 +204,15 @@ export class HumanLife {
   private arms: ArmSwing = 'with';
   private readonly rng: Rng | null;
 
+  /** How long an answer is given for: a nod held, a word left up. */
+  private readonly answerMs: number;
+
   /**
    * `roam`: move between spots (the office has idle life). Off, the human
    * stays at home and draws no chance at all, so nothing else's changes.
    */
-  constructor(rng: Rng | null, now: number) {
+  constructor(rng: Rng | null, now: number, answerMs = ANSWER_MS) {
+    this.answerMs = answerMs;
     this.rng = rng ? seededRng(Math.floor(rng() * 2 ** 32)) : null;
     this.at = HUMAN_HOME;
     this.pos = { ...HUMAN_HOME.spot };
@@ -257,10 +261,10 @@ export class HumanLife {
     }
     if (cues.answer && cues.answer.key !== this.answeredKey) {
       this.answeredKey = cues.answer.key;
-      this.answering = { answer: cues.answer.answer, until: now + ANSWER_MS };
+      this.answering = { answer: cues.answer.answer, until: now + this.answerMs };
       if (cues.answer.answer.line) {
         this.bubble = cues.answer.answer.line;
-        this.bubbleUntil = now + ANSWER_MS;
+        this.bubbleUntil = now + this.answerMs;
       }
     }
     if (this.answering && now >= this.answering.until) {

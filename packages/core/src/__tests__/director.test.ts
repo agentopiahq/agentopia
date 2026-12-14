@@ -4,6 +4,7 @@ import { CYCLE_MS } from '../cycles';
 import {
   DEFAULT_BUS,
   Director,
+  DirectorOptions,
   IDLE_LEAVE_MS,
   IDLE_REST_MS,
   OfficeFrame,
@@ -115,10 +116,10 @@ function until(
 }
 
 /** A session opens and its lead reaches the desk. */
-function setup() {
+function setup(options: Partial<DirectorOptions> = {}) {
   seq = 0;
   const clock = manualClock(1000);
-  const director = new Director({ clock, rng: seededRng(7) });
+  const director = new Director({ clock, rng: seededRng(7), ...options });
   director.ingest(ev('session.start'));
   // Until it is in at the desk, and a moment more.
   for (let i = 0; i < 400; i++) {
@@ -129,6 +130,23 @@ function setup() {
   }
   run(director, clock, 300);
   return { clock, director };
+}
+
+/**
+ * Runs until `holds` first comes true, then for as long as it stays true:
+ * how long that was, in ms.
+ */
+function heldFor(
+  director: Director,
+  clock: ReturnType<typeof manualClock>,
+  holds: (frame: OfficeFrame) => boolean
+): number {
+  until(director, clock, holds, 20_000);
+  let ms = 0;
+  while (holds(run(director, clock, 50)) && ms < 30_000) {
+    ms += 50;
+  }
+  return ms;
 }
 
 /** Every distinct state the lead passes through, in order. */
@@ -456,6 +474,20 @@ describe('Director at the desk', () => {
     expect(actor(off, LEAD_WORKER).pos).not.toEqual(ask);
   });
 
+  it('keeps the ask up for the whole line when the yes comes at once', () => {
+    const { clock, director } = setup();
+    director.ingest(toolStart({ ts: 1000 }, { id: 'b1', name: 'Bash', kind: 'execute' }));
+    director.ingest(
+      ev('approval.request', {
+        ts: 1100,
+        tool: { name: 'Bash', kind: 'execute', status: 'pending' },
+      })
+    );
+    until(director, clock, (f) => actor(f, LEAD_WORKER).bubble !== undefined);
+    director.ingest(toolEnd({ ts: 1200 }, { id: 'b1', name: 'Bash', kind: 'execute' }));
+    expect(actor(run(director, clock, TALK_MS - 200), LEAD_WORKER).bubble).toBeDefined();
+  });
+
   it('hears a no when the turn ends with the ask still open', () => {
     const { clock, director } = setup();
     director.ingest(ev('approval.request', { ts: 1100 }));
@@ -542,6 +574,34 @@ describe('Director helpers', () => {
     expect(ACKS).toContain(actor(answered, 'a1').bubble);
     expect(actor(answered, LEAD_WORKER).bubble).toBeUndefined();
     expect(actor(answered, 'a1').show).toBeUndefined();
+  });
+
+  it('keeps briefing the next helper while the one before answers', () => {
+    const { clock, director } = setup();
+    director.ingest(ev('worker.start', { worker: 'a1', meta: { brief: 'find the flaky test' } }));
+    director.ingest(ev('worker.start', { worker: 'a2', meta: { brief: 'read the logs' } }));
+    const briefing = heldFor(
+      director,
+      clock,
+      (f) => actor(f, LEAD_WORKER).bubble === 'read the logs'
+    );
+    expect(briefing).toBeGreaterThanOrEqual(TALK_MS - 100);
+  });
+
+  it('plays a brief slower at a slower talk pace, however much work piles up behind it', () => {
+    const pace = 2.5;
+    const { clock, director } = setup({ talkPace: pace });
+    director.ingest(ev('worker.start', { worker: 'a1', meta: { brief: 'find the flaky test' } }));
+    // Work piles up behind it while the helper walks in.
+    for (let i = 0; i < 4; i++) {
+      director.ingest(toolStart({ ts: 1100 + i }, { id: `t${i}`, name: 'Read', kind: 'read' }));
+    }
+    const brief = heldFor(
+      director,
+      clock,
+      (f) => actor(f, LEAD_WORKER).bubble === 'find the flaky test'
+    );
+    expect(brief).toBeGreaterThanOrEqual(TALK_MS * pace - 100);
   });
 
   it('has a helper report back to its lead before it leaves, and the lead thank it', () => {

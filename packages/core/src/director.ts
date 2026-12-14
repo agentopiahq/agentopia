@@ -1,4 +1,5 @@
 import {
+  ANSWER_MS,
   ActorSnapshot,
   ActorState,
   AnimationContext,
@@ -231,8 +232,8 @@ interface Beat {
   hear?: boolean;
   /** Pointed out on the monitor; see `Segment.show`. */
   show?: boolean;
-  /** Director time it was queued: what `to` has said since counts as heard. */
-  queuedAt: number;
+  /** A line of a conversation, played at `DirectorOptions.talkPace`. */
+  talk: boolean;
   /** Director time it first waited at the head of the queue for `to` to be there. */
   heldSince?: number;
 }
@@ -355,7 +356,11 @@ interface WorkerAgent extends Body {
   departed: boolean;
   /** The last event this worker performed; context for the next one. */
   lastEvent?: AgentopiaEvent;
-  /** When each worker of the session last finished saying something to this one. */
+  /**
+   * What each worker of the session last finished saying to this one, as the
+   * event it said it for (`Beat.eventTs`): a line for this event or a later
+   * one answers a beat for it, and an older one does not.
+   */
   heard: Map<string, number>;
 }
 
@@ -533,6 +538,15 @@ export interface DirectorOptions {
    * `pets` are the office pets who live on the floor (see `pets.ts`).
    */
   idleLife?: { residents: number; pets?: readonly PetKind[] };
+  /**
+   * How many times slower conversations play: every line a lead and its
+   * helpers say to each other, and a lead's ask of the human and the human's
+   * answer, is held up this much longer (and waited on this much longer),
+   * and a backlog never hurries it or skips it. For
+   * a view that people watch to follow along, like the website's hero. Left
+   * out, 1: the floor keeps up with the agents.
+   */
+  talkPace?: number;
 }
 
 /**
@@ -609,6 +623,8 @@ export class Director {
   /** The office pets, made on the first frame. */
   private petLife: PetLife | null = null;
   private readonly petKinds: readonly PetKind[];
+  /** See `DirectorOptions.talkPace`. */
+  private readonly talkPace: number;
 
   constructor(options: DirectorOptions) {
     this.clock = options.clock;
@@ -616,7 +632,23 @@ export class Director {
     this.choreography = options.choreography ?? null;
     this.headcount = Math.max(0, options.idleLife?.residents ?? 0);
     this.petKinds = options.idleLife?.pets ?? [];
-    this.human = new HumanLife(this.headcount > 0 ? this.rng : null, this.clock.now());
+    this.talkPace = Math.max(1, options.talkPace ?? 1);
+    this.human = new HumanLife(
+      this.headcount > 0 ? this.rng : null,
+      this.clock.now(),
+      ANSWER_MS * this.talkPace
+    );
+  }
+
+  /**
+   * How fast a worker's animation and dwell run: its backlog's tempo, except
+   * in a line of a conversation played slow on purpose (`talkPace`).
+   */
+  private tempoOf(worker: WorkerAgent): number {
+    if (this.talkPace > 1 && worker.current?.talk && PERFORMING.has(worker.state)) {
+      return 1;
+    }
+    return tempoFor(worker);
   }
 
   private get idleLife(): boolean {
@@ -943,10 +975,13 @@ export class Director {
   }
 
   private beatFor(segment: Segment, eventTs: number): Beat {
+    // Said to someone, or to the human, or the human's answer: a conversation.
+    const talk = segment.to !== undefined || segment.station === 'human';
     return {
       station: segment.station,
       state: segment.state,
-      minMs: segment.minMs,
+      minMs: talk ? segment.minMs * this.talkPace : segment.minMs,
+      talk,
       eventTs,
       openSlots: new Set(segment.openSlot ? [segment.openSlot] : []),
       bubble: segment.bubble,
@@ -958,7 +993,6 @@ export class Director {
       to: segment.to,
       hear: segment.hear,
       show: segment.show,
-      queuedAt: this.clock.now(),
     };
   }
 
@@ -1041,7 +1075,7 @@ export class Director {
 
       for (const worker of run.workers.values()) {
         this.tickWorker(run, worker, now, dtMs, speed, idleMs);
-        advancePhase(worker, dtMs * tempoFor(worker));
+        advancePhase(worker, dtMs * this.tempoOf(worker));
       }
       for (const [id, worker] of [...run.workers]) {
         if (worker.departed) {
@@ -1073,7 +1107,7 @@ export class Director {
           facing: worker.facing,
           stress,
           phase: worker.phaseMs,
-          tempo: tempoFor(worker),
+          tempo: this.tempoOf(worker),
           activity: this.activityOf(worker),
         });
       }
@@ -1182,7 +1216,11 @@ export class Director {
         run.playedEventTs = Math.max(run.playedEventTs, worker.current.eventTs);
         if (worker.current.to && worker.current.state === 'talking') {
           // Said: whoever it was said to has heard it.
-          run.workers.get(worker.current.to)?.heard.set(worker.id, now);
+          const listener = run.workers.get(worker.current.to);
+          listener?.heard.set(
+            worker.id,
+            Math.max(listener.heard.get(worker.id) ?? -Infinity, worker.current.eventTs)
+          );
         }
         if (worker.current.answer) {
           // Answered: nothing to linger for, straight back to the desk.
@@ -1218,7 +1256,7 @@ export class Director {
     // A long-running open beat keeps its bubble up for the duration — the
     // difference between "compiling for 90 seconds" and "looks stuck".
     if (worker.current?.openSlots.size && worker.current.bubble) {
-      worker.bubbleUntil = now + 1000;
+      worker.bubbleUntil = Math.max(worker.bubbleUntil, now + 1000);
     }
 
     // Queue drained and this worker is leaving: out through the door. The
@@ -1301,10 +1339,12 @@ export class Director {
       if (worker.current.bubble && !worker.current.said) {
         worker.current.said = true;
         worker.bubble = worker.current.bubble;
-        worker.bubbleUntil = now + BUBBLE_MS;
-        // A reply goes up as the line it answers comes down.
+        worker.bubbleUntil = now + (worker.current.talk ? BUBBLE_MS * this.talkPace : BUBBLE_MS);
+        // A reply goes up as the line it answers comes down; not a line
+        // the listener has gone on to say to someone else.
         const listener = worker.current.to ? run.workers.get(worker.current.to) : undefined;
-        if (listener && !listener.current?.openSlots.size) {
+        const elsewhere = listener?.current?.to !== undefined && listener.current.to !== worker.id;
+        if (listener && !listener.current?.openSlots.size && !elsewhere) {
           listener.bubbleUntil = Math.min(listener.bubbleUntil, now);
         }
       }
@@ -1443,7 +1483,7 @@ export class Director {
       return true;
     }
     const there = dist(listener.pos, listener.target) < 0.05;
-    const answering = (worker.heard.get(beat.to) ?? -Infinity) >= beat.queuedAt;
+    const answering = (worker.heard.get(beat.to) ?? -Infinity) >= beat.eventTs;
     const free =
       answering ||
       !listener.current ||
@@ -1452,12 +1492,12 @@ export class Director {
       return true;
     }
     beat.heldSince ??= now;
-    return now - beat.heldSince >= AWAIT_MS;
+    return now - beat.heldSince >= AWAIT_MS * this.talkPace;
   }
 
   /**
    * Whether someone hearing another out has heard them: they have said
-   * something to it since the beat was queued, or gone, or kept it waiting
+   * something to it for this beat's event or a later one, or gone, or kept it waiting
    * longer than `HEAR_MAX_MS`.
    */
   private heardOut(run: SessionRun, worker: WorkerAgent, beat: Beat, now: number): boolean {
@@ -1468,10 +1508,10 @@ export class Director {
     if (!speaker || speaker.departed) {
       return true;
     }
-    if ((worker.heard.get(beat.to) ?? -Infinity) >= beat.queuedAt) {
+    if ((worker.heard.get(beat.to) ?? -Infinity) >= beat.eventTs) {
       return true;
     }
-    return now - worker.beatStartedAt >= HEAR_MAX_MS;
+    return now - worker.beatStartedAt >= HEAR_MAX_MS * this.talkPace;
   }
 
   /**
@@ -1517,12 +1557,14 @@ export class Director {
       return;
     }
     const last = worker.queue[worker.queue.length - 1];
+    // Conversations played slow on purpose are there to be followed: they stay.
+    const kept = (beat: Beat): boolean => beat === last || (this.talkPace > 1 && beat.talk);
     for (const beat of worker.queue) {
-      if (beat !== last) {
+      if (!kept(beat)) {
         run.playedEventTs = Math.max(run.playedEventTs, beat.eventTs);
       }
     }
-    worker.queue = [last];
+    worker.queue = worker.queue.filter(kept);
   }
 
   /** The monitor shows whatever the session is running right now, lead first. */

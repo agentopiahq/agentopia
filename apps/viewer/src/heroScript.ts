@@ -1,4 +1,13 @@
-import { AgentopiaEvent, LEAD_WORKER, Rng, ToolKind, ToolStatus } from '@agentopia/core';
+import {
+  ANSWER_MS,
+  AgentopiaEvent,
+  LEAD_WORKER,
+  REPLY_MS,
+  Rng,
+  TALK_MS,
+  ToolKind,
+  ToolStatus,
+} from '@agentopia/core';
 
 /**
  * The mock sessions the marketing site's hero plays.
@@ -18,6 +27,18 @@ import { AgentopiaEvent, LEAD_WORKER, Rng, ToolKind, ToolStatus } from '@agentop
 export const HERO_EPOCH = 1_000_000;
 /** How many agents can be at work at once. */
 export const HERO_SLOTS = 3;
+
+/**
+ * How many times slower the hero plays conversations than the floor does
+ * (`DirectorOptions.talkPace`): a lead briefing its helpers and hearing them
+ * report back, and a lead asking the human and getting an answer. Visitors
+ * are there to follow along, not to keep up.
+ */
+export const HERO_TALK_PACE = 2.5;
+/** A line said and its reply, at the hero's pace. */
+const EXCHANGE_MS = (TALK_MS + REPLY_MS) * HERO_TALK_PACE;
+/** About how long a helper takes to walk in from the door to its lead's desk. */
+const WALK_IN_MS = 5000;
 
 /** One task an agent might be given, and what working on it touches. */
 export interface HeroTask {
@@ -479,15 +500,17 @@ class TurnWriter {
     });
     this.emit(at, { kind: 'tool.start', worker, tool: tool('in_progress') });
     this.emit(at + 200, { kind: 'approval.request', worker, tool: tool('pending') });
-    const decided = at + 200 + between(this.rng, 4500, 7000);
+    // Long enough for the walk over and the ask to be heard out.
+    const decided = at + 200 + between(this.rng, 4500, 7000) + TALK_MS * HERO_TALK_PACE;
     if (this.rng() < 0.2) {
       this.emit(decided, { kind: 'approval.denied', worker, tool: tool('pending') });
       this.emit(decided + 300, { kind: 'tool.end', worker, tool: tool('failed') });
-      return decided + 300;
+      return decided + 300 + ANSWER_MS * HERO_TALK_PACE;
     }
     const ms = kind === 'execute' ? between(this.rng, 1200, 2200) : between(this.rng, 600, 1200);
     this.emit(decided + ms, { kind: 'tool.end', worker, tool: tool('completed') });
-    return decided + ms;
+    // The answer given, and the walk back, before the next thing.
+    return decided + ms + ANSWER_MS * HERO_TALK_PACE;
   }
 
   /** Calls one after another, a breath between each, returning when the last ends. */
@@ -517,7 +540,11 @@ class TurnWriter {
     if (rng() < 0.55) {
       // Helpers file in to dig while the lead thinks it through.
       const count = rng() < 0.3 ? 2 : 1;
-      let until = this.call(at + 600, ['think', 'plan the change']);
+      // The lead thinks it through once its helpers have been briefed.
+      let until = this.call(at + 600 + WALK_IN_MS + count * EXCHANGE_MS, [
+        'think',
+        'plan the change',
+      ]);
       const briefed: string[] = [];
       for (let i = 0; i < count; i++) {
         const helper = `helper-${this.id}-${helpers.next++}`;
@@ -541,7 +568,8 @@ class TurnWriter {
           ['read', pick(rng, t.read)],
           ...(rng() < 0.5 ? [['read', pick(rng, t.edit)] as Call] : []),
         ];
-        const done = this.sequence(start + 800, digs, helper);
+        // To work once it has walked in and been told what to do.
+        const done = this.sequence(start + WALK_IN_MS + (i + 1) * EXCHANGE_MS, digs, helper);
         this.emit(done + 300, {
           kind: 'worker.stop',
           worker: helper,
@@ -549,7 +577,8 @@ class TurnWriter {
         });
         until = Math.max(until, done + 300);
       }
-      at = until + 700;
+      // Reported back and thanked before the lead goes on.
+      at = until + 700 + EXCHANGE_MS;
     } else if (rng() < 0.6) {
       at = this.call(at, ['think', 'plan the change']) + 500;
     }

@@ -91,7 +91,8 @@ export interface Segment {
   to?: string;
   /**
    * Hearing `to` out: the beat lasts until `to` has said something to this
-   * worker since it was queued, or has gone, or has kept it waiting too long.
+   * worker for this event or a later one (an older line is no answer to it), or
+   * has gone, or has kept it waiting too long.
    */
   hear?: boolean;
   /**
