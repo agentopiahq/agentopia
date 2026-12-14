@@ -102,6 +102,27 @@ export function workerStartScenario(): Scenario {
   };
 }
 
+/**
+ * A lead briefing a helper that has just come in: the lead, at its desk,
+ * talks it through with the pointer at the monitor, and the helper answers.
+ */
+export function briefScenario(): Scenario {
+  return {
+    events: [
+      ev(0, 'session.start'),
+      ev(400, 'worker.start', {
+        worker: 'a1',
+        workerType: 'Explore',
+        meta: { brief: 'find the flaky test' },
+      }),
+    ],
+    watch: LEAD_WORKER,
+    durationMs: 16_000,
+    phaseStartMs: 400,
+    isMain: (a) => a?.state === 'talking' && a.show === true,
+  };
+}
+
 export function workerStopScenario(): Scenario {
   return {
     events: [

@@ -141,7 +141,7 @@ import { wrapTitle } from './titleWrap';
 import { UsageBoardState, glanceOf } from './usage';
 import { UsagePanel } from './usagePanel';
 import { Wind } from './wind';
-import { ZOOM_STEP, ZoomState, centreOn, panRoom } from './zoom';
+import { ZOOM_MAX, ZOOM_STEP, ZoomState, centreOn, panRoom } from './zoom';
 
 /**
  * The cartoon renderer: an OfficeFrame in, pixels out.
@@ -1368,6 +1368,20 @@ export class CartoonRenderer {
   }
 
   /** Set the sky outside to `minutes` past its midnight; it runs on from there. */
+  /**
+   * Centre the camera on a spot on the floor (in tiles), zoomed in by `zoom`
+   * (1 to `ZOOM_MAX`), as if the viewer had panned and zoomed there: for a
+   * story that frames one desk up close.
+   */
+  lookAt(at: { x: number; y: number }, zoom: number): void {
+    if (!this.zoom) {
+      return;
+    }
+    const [x, y] = sheetPoint([at.x, at.y, 0], this.yaw);
+    this.zoom.zoom = Math.min(ZOOM_MAX, Math.max(1, zoom));
+    this.zoom.focus = { x, y };
+  }
+
   setSkyMinutes(minutes: number): void {
     this.skyClock.set(minutes, this.localMinutes);
   }
