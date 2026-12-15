@@ -3,9 +3,10 @@
 // runs it right after), which Changesets has no hook for: it dates each
 // released version's heading, so `## 0.2.0` becomes ``## `0.2.0` - 2026-11-18``
 // (the docs' changelog page includes the CLI's, and shows its headings as they are).
-// The CLI's changelog has no `# title` so the page shows none: it opens with a
-// line of text instead, and with no heading Changesets matches as a version
-// (the backticks see to that), it writes each new version right after that line.
+// The CLI's changelog has no `# title`, so the page shows none. Its first line
+// is a link definition, which renders as nothing: with no heading Changesets
+// matches as a version (the backticks see to that), it writes each new version
+// right after the first line, and that line must not be a version's heading.
 // Only headings without a date are touched, so it is safe to run again. The
 // date is today's in the local time zone (`TZ`; the Release workflow pins it).
 import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';

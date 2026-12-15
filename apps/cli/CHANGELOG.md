@@ -1,4 +1,4 @@
-Every release of [`agentopiahq`](https://www.npmjs.com/package/agentopiahq), newest first. agentopia updates itself; `agentopia update` updates it now.
+[agentopiahq]: https://www.npmjs.com/package/agentopiahq
 
 ## `0.7.0` - 2026-12-14
 

@@ -156,7 +156,7 @@ describe('content', () => {
   it('heads every version in the CLI changelog as `version` - date, the current one first', () => {
     // scripts/changelogs.mjs dates them; the docs' changelog page includes the file as it is.
     const changelog = read('../cli/CHANGELOG.md');
-    // No title: the page has its own, and Changesets writes a new version after the first line.
+    // No title (the page has its own); Changesets writes a new version after the first line.
     expect(changelog.split('\n')[0]).not.toMatch(/^#/);
     const headings = [...changelog.matchAll(/^## (.*)$/gm)].map(([, text]) => text);
     const { version } = JSON.parse(read('../cli/package.json'));
