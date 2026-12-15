@@ -75,7 +75,7 @@ export const BOARD_SAVE_MS = 30_000;
 export const BOARD_WAIT_MS = 1_000;
 
 /** The board shows the sessions written within this long: older recordings are never read. */
-export const BOARD_WINDOW_MS = 90 * 24 * 60 * 60 * 1000;
+export const BOARD_WINDOW_MS = 365 * 24 * 60 * 60 * 1000;
 
 /** A recording last seen older than the window is looked at again (in case it was resumed) this often. */
 export const BOARD_FULL_SCAN_MS = 10 * 60_000;
@@ -160,7 +160,7 @@ async function writeKept(path: string, data: unknown): Promise<void> {
  * and a report that comes during a long read (the first after an upgrade)
  * says how far it has got and shows what is read so far.
  *
- * Only the sessions written within `windowMs` (three months) are on the
+ * Only the sessions written within `windowMs` (a year) are on the
  * board, so however many recordings pile up, only those are read: an older
  * one is stat'd once, then only on a full scan every `BOARD_FULL_SCAN_MS` in
  * case it was resumed, and only the month files of the window are loaded.
