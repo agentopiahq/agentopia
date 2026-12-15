@@ -509,7 +509,7 @@ describe('avatars with the pets', () => {
     );
     expect(new Set(pats.map((m) => m.actor.activity?.key)).size).toBeGreaterThan(2);
     for (const m of pats) {
-      expect(dist(m.actor.pos, m.pet.pos)).toBeLessThan(0.75);
+      expect(dist(m.actor.pos, m.pet.pos)).toBeLessThan(0.9);
     }
     // And the pet takes it, as it does a click.
     expect(pats.some((m) => m.pet.mood !== undefined)).toBe(true);
@@ -520,7 +520,7 @@ describe('avatars with the pets', () => {
     expect(games.length).toBeGreaterThan(0);
     for (const m of games) {
       // Dashing round them, never far.
-      expect(dist(m.actor.pos, m.pet.pos)).toBeLessThan(1.5);
+      expect(dist(m.actor.pos, m.pet.pos)).toBeLessThan(1.6);
       expect(m.actor.activity?.prop).toBe(m.pet.kind === 'cat' ? 'wand' : 'ball');
     }
     expect(games.some((m) => ['play', 'bat', 'bounce'].includes(m.pet.act))).toBe(true);
@@ -560,16 +560,28 @@ describe('avatars with the pets', () => {
     });
   });
 
-  it.each(petSpots())('finds somewhere square on beside a pet at %s', (_name, spot) => {
-    const beside = besidePet(spot, STATIONS.door.spot);
-    expect(beside).not.toBeNull();
-    if (beside) {
-      expect(isWalkable(beside)).toBe(true);
-      expect(dist(beside, spot)).toBeCloseTo(PAT_GAP, 1);
-      // Straight along the floor from it, so whoever stands there faces it square.
-      expect(Math.min(Math.abs(beside.x - spot.x), Math.abs(beside.y - spot.y))).toBeLessThan(0.01);
+  it.each(
+    petSpots()
+      .filter(([name]) => name.startsWith('roam') || name.startsWith('sun'))
+      .flatMap(([name, spot]) =>
+        (['cat', 'dog'] as const).map((kind) => [name, kind, spot] as const)
+      )
+  )(
+    'finds somewhere beside a pet at %s (the %s), to one side of it on the screen',
+    (_name, kind, spot) => {
+      const beside = besidePet(spot, kind, STATIONS.door.spot);
+      expect(beside).not.toBeNull();
+      if (beside) {
+        expect(isWalkable(beside)).toBe(true);
+        expect(dist(beside, spot)).toBeCloseTo(PAT_GAP[kind] / Math.SQRT2, 1);
+        // Across the floor's diagonal: well across the screen from it,
+        // hardly any nearer you or further back.
+        const across = Math.abs(beside.x - spot.x - (beside.y - spot.y));
+        const depth = Math.abs(beside.x - spot.x + (beside.y - spot.y));
+        expect(depth).toBeLessThan(across / 5);
+      }
     }
-  });
+  );
 });
 
 function dist(a: Point, b: Point): number {

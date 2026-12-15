@@ -79,8 +79,8 @@ export interface PetCompany {
 }
 
 /** In a game, how near and how far round the avatar a pet dashes, in tiles. */
-const ROMP_NEAR = 0.7;
-const ROMP_FAR = 1.35;
+const ROMP_NEAR = 0.75;
+const ROMP_FAR = 1.45;
 /** The pounces a pet makes in a game, between dashes. */
 const PLAY_ACTS: Record<PetKind, readonly PetView['act'][]> = {
   cat: ['bat', 'play', 'bat', 'play', 'sit'],

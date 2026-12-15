@@ -1997,11 +1997,12 @@ export class Director {
         continue;
       }
       const ok = this.freePets(body).find((p) => p.id === pet.id);
-      if (!ok) {
+      const spot = ok && besidePet(ok.pos, ok.kind, body.pos);
+      if (!ok || !spot) {
         continue;
       }
       const pat: IdleStep = {
-        spot: besidePet(ok.pos, body.pos) ?? { ...body.pos },
+        spot,
         pet: ok.id,
         faceTo: ok.pos,
         act: 'pat',
@@ -2036,7 +2037,7 @@ export class Director {
     const at = this.petAnchors.get(step);
     if (!at || (dist(at, pet.pos) > 0.3 && dist(body.pos, step.spot) > 0.05)) {
       if (at) {
-        step.spot = besidePet(pet.pos, body.pos) ?? step.spot;
+        step.spot = besidePet(pet.pos, pet.kind, body.pos) ?? step.spot;
       }
       this.petAnchors.set(step, { ...pet.pos });
     }

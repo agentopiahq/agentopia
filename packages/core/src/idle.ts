@@ -354,25 +354,35 @@ const ANY_FACINGS: Array<[Point, number]> = [
 
 // ---- the office pets ---------------------------------------------------------
 
-/** How far from a pet an avatar stands to pat it, or play with it, in tiles. */
-export const PAT_GAP = 0.6;
+/**
+ * How far to one side of a pet an avatar stands to pat it, or play with it,
+ * in tiles along the floor's diagonal: a hand's reach, the dog's a little
+ * more, being the bigger.
+ */
+export const PAT_GAP: Record<PetKind, number> = { cat: 0.66, dog: 0.78 };
 /** The furthest an avatar goes out of its way to play with a pet, in tiles. */
 export const PET_PLAY_REACH = 8;
 
 /**
- * Where to stand beside a pet to pat it: square on to it along the floor, so
- * the avatar faces it straight, on the nearest side with clear floor. A side
- * that would turn the avatar's back to you is used only when it is much the
- * nearer. Null with no clear floor on any side.
+ * Where to stand to pat a pet: beside it as you look at the office, to its
+ * left or its right, a touch further back than it, so the avatar faces it
+ * three-quarters on and bends down to the side, the pet in full view. On the
+ * nearer side with clear floor; one that would turn the avatar's back to you
+ * is used only when it is much the nearer, or the only one. Null with no
+ * clear floor on any side.
  */
-export function besidePet(pet: Point, from: Point, gap = PAT_GAP): Point | null {
-  // Each side, and how much it is put off: facing +x or +y is a three-quarter
-  // front at the home view; facing -x or -y, a back.
+export function besidePet(pet: Point, kind: PetKind, from: Point): Point | null {
+  // Across the floor's diagonal, which runs left to right on the screen;
+  // `a` a touch more than `b` puts the pet a little the nearer you.
+  const a = PAT_GAP[kind] * 0.52;
+  const b = PAT_GAP[kind] * 0.48;
   const sides: Array<[Point, number]> = [
-    [{ x: pet.x - gap, y: pet.y }, 0],
-    [{ x: pet.x, y: pet.y - gap }, 0],
-    [{ x: pet.x + gap, y: pet.y }, 1],
-    [{ x: pet.x, y: pet.y + gap }, 1],
+    // To its left, facing +x; to its right, facing +y: three-quarter fronts.
+    [{ x: pet.x - a, y: pet.y + b }, 0],
+    [{ x: pet.x + b, y: pet.y - a }, 0],
+    // The same sides from the other side of it, facing -x or -y: backs.
+    [{ x: pet.x + a, y: pet.y - b }, 1.5],
+    [{ x: pet.x - b, y: pet.y + a }, 1.5],
   ];
   let best: Point | null = null;
   let bestScore = Infinity;
@@ -751,7 +761,7 @@ export const IDLE_ACTIVITIES: IdleActivity[] = [
         (p) => Math.hypot(p.pos.x - ctx.from.x, p.pos.y - ctx.from.y) <= PET_PLAY_REACH
       );
       const pet = pick(ctx.rng, near);
-      const spot = pet && besidePet(pet.pos, ctx.from);
+      const spot = pet && besidePet(pet.pos, pet.kind, ctx.from);
       if (!pet || !spot || ctx.taken(spot)) {
         return null;
       }
