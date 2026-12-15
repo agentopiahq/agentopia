@@ -299,7 +299,28 @@ export default {
   title: 'Interactions',
 };
 
-export const AgentAndPet = { name: 'Agent and pet', ...sheet(AGENT_AND_PET) };
+/**
+ * One moment on its own: the pet scenes each search several idle-life runs
+ * for their moment, too slow to load as one grid, so each is its own story.
+ */
+const one = (pair: string, moment: Moment) => ({
+  name: `${pair}: ${moment.label}`,
+  render: () => mountMoments({ moments: [moment], registry, cols: 1, cell: CELL }),
+});
+
+const [agentPatsCat, agentPatsDog, agentPlaysCat, agentFetch, catVisits, dogVisits] = AGENT_AND_PET;
+export const AgentPatsTheCat = one('Agent and pet', agentPatsCat);
+export const AgentPatsTheDog = one('Agent and pet', agentPatsDog);
+export const AgentPlaysWithTheCat = one('Agent and pet', agentPlaysCat);
+export const AgentPlaysFetch = one('Agent and pet', agentFetch);
+export const TheCatComesToSit = one('Agent and pet', catVisits);
+export const TheDogComesToSayHello = one('Agent and pet', dogVisits);
+
 export const AgentAndHuman = { name: 'Agent and human', ...sheet(AGENT_AND_HUMAN) };
 export const AgentAndAgent = { name: 'Agent and agent', ...sheet(AGENT_AND_AGENT) };
-export const HumanAndPet = { name: 'Human and pet', ...sheet(HUMAN_AND_PET, 2) };
+
+const [youPatCat, youPatDog, youPlayCat, youFetch] = HUMAN_AND_PET;
+export const YouPatTheCat = one('Human and pet', youPatCat);
+export const YouPatTheDog = one('Human and pet', youPatDog);
+export const YouPlayWithTheCat = one('Human and pet', youPlayCat);
+export const YouPlayFetch = one('Human and pet', youFetch);
