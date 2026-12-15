@@ -1,9 +1,10 @@
 'use client';
 
 import { Dialog, DialogPanel, DialogTitle } from '@headlessui/react';
+import Link from 'next/link';
 
 import CommandLine from '@/components/getStarted/CommandLine';
-import { ABOUT, DOCS_PATH, GITHUB_URL, INSTALL_STEPS, SLOGAN, TITLE } from '@/constants';
+import { ABOUT, GITHUB_URL, INSTALL_STEPS, SLOGAN, TITLE } from '@/constants';
 
 /** Where the card can be linked to: the home page opens it when its hash is this. */
 export const GET_STARTED_HASH = '#get-started';
@@ -68,9 +69,9 @@ export default function GetStartedCard({ open, onClose }: GetStartedCardProps) {
               gets a desk.
             </p>
             <p className="mt-4 flex flex-wrap gap-x-5 gap-y-1 font-bold">
-              <a href={DOCS_PATH} className="underline underline-offset-4">
+              <Link href="/docs" className="underline underline-offset-4">
                 Read the docs →
-              </a>
+              </Link>
               <a
                 href={GITHUB_URL}
                 target="_blank"

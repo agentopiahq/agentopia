@@ -3,13 +3,13 @@ import {
   CONTACT_EMAIL,
   COPYRIGHT_HOLDER,
   DESCRIPTION,
-  DOCS_PATH,
   GITHUB_URL,
   LINKEDIN_URL,
   NPM_URL,
   TITLE,
   X_URL,
 } from '@/constants';
+import type { DocsPage } from '@/docs/source';
 import { getFileContent } from '@/lib/file';
 import { PAGES, ROUTES, type Route, absoluteUrl, markdownPath } from '@/seo';
 
@@ -26,10 +26,24 @@ export async function pageMarkdown(route: Route): Promise<string> {
   return absolutizeLinks(await getFileContent(PAGES[route].markdown));
 }
 
-export function llmsTxt(): string {
+/** A docs page's markdown twin: its title, where it lives, and its text with links made absolute. */
+export async function docsPageMarkdown(page: DocsPage): Promise<string> {
+  const body = absolutizeLinks(await page.data.getText('processed'));
+  return `# ${page.data.title}\n\n> ${page.data.description}\n\n${body.trim()}\n`;
+}
+
+/**
+ * `llms.txt`, with the docs pages (`docsPages()`, passed in so this module
+ * stays free of the docs' MDX build) listed in their own section.
+ */
+export function llmsTxt(docsPages: DocsPage[] = []): string {
   const pages = ROUTES.map(
     (route) =>
       `- [${PAGES[route].name}](${absoluteUrl(markdownPath(route))}): ${PAGES[route].summary}`
+  );
+  const docs = docsPages.map(
+    (page) =>
+      `- [${page.data.title}](${absoluteUrl(markdownPath(page.url))}): ${page.data.description}`
   );
   return (
     [
@@ -38,10 +52,7 @@ export function llmsTxt(): string {
       ...ABOUT,
       `${TITLE} is free and open source (MIT). It is made by ${COPYRIGHT_HOLDER}; write to ${CONTACT_EMAIL}.`,
       ['## Pages', ...pages].join('\n'),
-      [
-        '## Docs',
-        `- [Docs](${absoluteUrl(`${DOCS_PATH}/llms.txt`)}): installing Agentopia, a tour of the office, how it works underneath, and every command, each page with its markdown`,
-      ].join('\n'),
+      ...(docs.length > 0 ? [['## Docs', ...docs].join('\n')] : []),
       [
         '## Source',
         `- [GitHub repository](${GITHUB_URL}): the code, with its README, ARCHITECTURE.md and ROADMAP.md`,
@@ -51,13 +62,14 @@ export function llmsTxt(): string {
       ].join('\n'),
       [
         '## Optional',
-        `- [Everything in one file](${absoluteUrl('/llms-full.txt')}): every page above, in full`,
+        `- [Everything in one file](${absoluteUrl('/llms-full.txt')}): every page and docs page above, in full`,
       ].join('\n'),
     ].join('\n\n') + '\n'
   );
 }
 
-export async function llmsFullTxt(): Promise<string> {
+/** `llms-full.txt`: every page, then the docs pages (passed in, as for `llmsTxt`). */
+export async function llmsFullTxt(docsPages: DocsPage[] = []): Promise<string> {
   // The about page shares the home page's markdown: include each file once.
   const routes = ROUTES.filter(
     (route, i) => ROUTES.findIndex((other) => PAGES[other].markdown === PAGES[route].markdown) === i
@@ -68,7 +80,13 @@ export async function llmsFullTxt(): Promise<string> {
         `<!-- ${absoluteUrl(route)} (updated ${PAGES[route].modified}) -->\n\n${(await pageMarkdown(route)).trim()}`
     )
   );
-  return sections.join('\n\n---\n\n') + '\n';
+  const docs = await Promise.all(
+    docsPages.map(
+      async (page) =>
+        `<!-- ${absoluteUrl(page.url)} -->\n\n${(await docsPageMarkdown(page)).trim()}`
+    )
+  );
+  return [...sections, ...docs].join('\n\n---\n\n') + '\n';
 }
 
 /** A markdown or text response for agents, pointing back at the page it stands for. */

@@ -1,7 +1,7 @@
 import Link from 'next/link';
 
 import { Container } from '@/components/Container';
-import { CONTACT_EMAIL, DOCS_PATH } from '@/constants';
+import { CONTACT_EMAIL } from '@/constants';
 
 export const ARTICLE_LINK =
   'https://www.humanities.mcmaster.ca/~bertrand/misc.html#:~:text=Three%20passions%2C%20simple%20but%20overwhelmingly%20strong%2C%20have%20governed%20my%20life';
@@ -18,9 +18,9 @@ export default function Footer() {
             <Link href="/about" className="group underline">
               About
             </Link>
-            <a href={DOCS_PATH} className="group underline">
+            <Link href="/docs" className="group underline">
               Docs
-            </a>
+            </Link>
             <a href={`mailto:${CONTACT_EMAIL}`} className="group underline">
               Contact
             </a>

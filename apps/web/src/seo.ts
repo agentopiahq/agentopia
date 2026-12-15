@@ -1,10 +1,9 @@
-import { type Metadata } from 'next';
+import { type Metadata, type MetadataRoute } from 'next';
 
 import {
   CONTACT_EMAIL,
   COPYRIGHT_HOLDER,
   DESCRIPTION,
-  DOCS_PATH,
   FULL_WEBSITE_URL,
   GITHUB_URL,
   LINKEDIN_URL,
@@ -86,8 +85,37 @@ export const ROUTES = Object.keys(PAGES) as Route[];
 export const absoluteUrl = (path: string): string =>
   path === '/' ? FULL_WEBSITE_URL : `${FULL_WEBSITE_URL}${path}`;
 
-/** Where a page's markdown twin lives: the page's path with `.md`, and `/index.md` for the home page. */
-export const markdownPath = (route: Route): string => (route === '/' ? '/index.md' : `${route}.md`);
+/**
+ * The sitemap: every page, then the docs pages (`docsPages()`, passed in so
+ * this module stays free of the docs' MDX build).
+ */
+export function sitemapEntries(docsPages: { url: string }[] = []): MetadataRoute.Sitemap {
+  const pages: MetadataRoute.Sitemap = ROUTES.map((route) => ({
+    url: absoluteUrl(route),
+    lastModified: PAGES[route].modified,
+    changeFrequency: route === '/' ? 'weekly' : 'yearly',
+    priority: route === '/' ? 1 : route === '/about' ? 0.6 : 0.3,
+  }));
+  const docs: MetadataRoute.Sitemap = docsPages.map((page) => ({
+    url: absoluteUrl(page.url),
+    changeFrequency: 'monthly',
+    priority: 0.5,
+  }));
+  return [...pages, ...docs];
+}
+
+/**
+ * Where a page's markdown twin lives: the page's path with `.md`, and
+ * `/index.md` for the home page. The docs pages' twins follow the same rule.
+ */
+export const markdownPath = (path: string): string => (path === '/' ? '/index.md' : `${path}.md`);
+
+/** The site's icons, for both root layouts (the site's and the docs'). */
+export const SITE_ICONS: Metadata['icons'] = [
+  { rel: 'apple-touch-icon', sizes: '180x180', url: '/apple-touch-icon.png' },
+  { rel: 'icon', type: 'image/png', sizes: '32x32', url: '/favicon-32x32.png' },
+  { rel: 'icon', type: 'image/png', sizes: '16x16', url: '/favicon-16x16.png' },
+];
 
 /** The social card (`app/opengraph-image.tsx`), for pages that set their own Open Graph. */
 export const OG_IMAGE = {
@@ -135,11 +163,11 @@ export function pageMetadata(route: Route): Metadata {
  * The HTTP `Link` header every page sends (RFC 8288): the sitemap, `llms.txt`
  * as what describes the site, and the page's own markdown twin.
  */
-export function discoveryLinks(route: Route): string {
+export function discoveryLinks(path: string): string {
   return [
     `<${absoluteUrl('/sitemap.xml')}>; rel="sitemap"; type="application/xml"`,
     `<${absoluteUrl('/llms.txt')}>; rel="describedby"; type="text/plain"`,
-    `<${absoluteUrl(markdownPath(route))}>; rel="alternate"; type="text/markdown"`,
+    `<${absoluteUrl(markdownPath(path))}>; rel="alternate"; type="text/markdown"`,
   ].join(', ');
 }
 
@@ -179,11 +207,7 @@ export function robotsTxt(): string {
     '# AI training crawlers: allowed on purpose.',
     group(TRAINING_CRAWLERS),
     `Host: ${FULL_WEBSITE_URL}`,
-    // The docs (another app, under DOCS_PATH) keep their own sitemap.
-    [
-      `Sitemap: ${absoluteUrl('/sitemap.xml')}`,
-      `Sitemap: ${absoluteUrl(`${DOCS_PATH}/sitemap.xml`)}\n`,
-    ].join('\n'),
+    `Sitemap: ${absoluteUrl('/sitemap.xml')}\n`,
   ].join('\n\n');
 }
 

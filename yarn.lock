@@ -39,36 +39,6 @@ __metadata:
   languageName: unknown
   linkType: soft
 
-"@agentopia/docs@workspace:apps/docs":
-  version: 0.0.0-use.local
-  resolution: "@agentopia/docs@workspace:apps/docs"
-  dependencies:
-    "@agentopia/core": "npm:*"
-    "@agentopia/eslint-config": "npm:*"
-    "@agentopia/jest-presets": "npm:*"
-    "@agentopia/typescript-config": "npm:*"
-    "@agentopia/viewer": "npm:*"
-    "@tailwindcss/postcss": "npm:^4.3.5"
-    "@types/jest": "npm:^30.0.0"
-    "@types/mdx": "npm:^2.0.14"
-    "@types/node": "npm:^24.19.4"
-    "@types/react": "npm:^19.3.3"
-    "@types/react-dom": "npm:^19.3.0"
-    eslint: "npm:^9.39.5"
-    fumadocs-core: "npm:16.20.5"
-    fumadocs-mdx: "npm:16.1.2"
-    fumadocs-ui: "npm:@fumadocs/base-ui@16.20.5"
-    jest: "npm:^30.5.2"
-    next: "npm:^16.5.0"
-    postcss: "npm:^8.5.33"
-    react: "npm:^19.3.1"
-    react-dom: "npm:^19.3.1"
-    tailwindcss: "npm:^4.3.5"
-    ts-jest: "npm:^29.4.15"
-    typescript: "npm:^6.0.3"
-  languageName: unknown
-  linkType: soft
-
 "@agentopia/eslint-config@npm:*, @agentopia/eslint-config@workspace:packages/eslint-config":
   version: 0.0.0-use.local
   resolution: "@agentopia/eslint-config@workspace:packages/eslint-config"
@@ -178,6 +148,7 @@ __metadata:
     "@tailwindcss/postcss": "npm:^4.3.5"
     "@tailwindcss/typography": "npm:^0.5.20"
     "@types/jest": "npm:^30.0.0"
+    "@types/mdx": "npm:^2.0.14"
     "@types/node": "npm:^24.19.4"
     "@types/react": "npm:^19.3.3"
     "@types/react-dom": "npm:^19.3.0"
@@ -189,6 +160,9 @@ __metadata:
     eslint: "npm:^9.39.5"
     eslint-plugin-jest: "npm:^29.17.0"
     eslint-plugin-storybook: "npm:^10.6.10"
+    fumadocs-core: "npm:16.20.5"
+    fumadocs-mdx: "npm:16.1.2"
+    fumadocs-ui: "npm:@fumadocs/base-ui@16.20.5"
     jest: "npm:^30.5.2"
     jest-environment-jsdom: "npm:^30.5.2"
     minimatch: "npm:^11.0.10"
