@@ -6,29 +6,33 @@ import {
   EventChoreography,
   HumanAnswer,
   PerformState,
+  REPLY_MS,
   Segment,
   SegmentRelease,
+  TALK_MS,
   choreographyFor,
 } from './choreography';
-import { Clock, Rng } from './clock';
+import { Clock, Rng, seededRng } from './clock';
 import { CONVERSATIONS, lineStarts } from './conversations';
 import { cycleMsFor, loopEnd } from './cycles';
 import { AgentopiaEvent, LEAD_WORKER } from './events';
-import { HumanCues, HumanLife } from './human';
+import { HUMAN_ID, HumanCues, HumanLife } from './human';
 import {
   ArmSwing,
   BlindPull,
   IDLE_ACTIVITIES,
   IdleAct,
   IdleActivity,
+  IdlePet,
   IdlePlanContext,
   IdleProp,
   IdleStep,
   LOITER_SPOTS,
   WindowSpot,
+  besidePet,
   between,
 } from './idle';
-import { PetLife, PetView } from './petLife';
+import { FetchStage, PetCompany, PetLife, PetView } from './petLife';
 import { PetKind, PetReaction } from './pets';
 import { SequencedEvent } from './reader';
 import { isWalkable, route } from './route';
@@ -101,6 +105,13 @@ export interface ActivityView {
   pull?: BlindPull;
   /** Once there, standing swaying: how its arms swing. */
   arms?: ArmSwing;
+  /** The office pet it is going to see, or patting, or playing with, by id. */
+  pet?: string;
+  /**
+   * Playing fetch: where the game has got to (`PetGame.stage`) and ms into
+   * it. The ball is in hand (`prop`) only while it is `ready` to throw.
+   */
+  fetch?: { stage: FetchStage; ms: number };
   /** Unique to this step of this run, for effects that fire once (a blind pulled). */
   key: string;
 }
@@ -135,6 +146,13 @@ export interface Actor {
   station?: StationId;
   /** Short text for a speech bubble, already clipped by the emitter. */
   bubble?: string;
+  /**
+   * Whom it is talking to, or hearing out, right now: another worker of its
+   * session, by `worker` id. The two face each other.
+   */
+  to?: string;
+  /** Pointing at its monitor as it talks; see `Segment.show`. */
+  show?: boolean;
   /** 0..1 progress through the current beat, for renderer bob/cycle phase. */
   progress: number;
   facing: 1 | -1;
@@ -218,6 +236,16 @@ interface Beat {
   reps: number;
   /** The human answers this beat, once: what they answer, and a key unique to it. */
   answer?: { answer: HumanAnswer; key: string };
+  /** Said to (or heard from) this worker of the session; see `Segment.to`. */
+  to?: string;
+  /** Hearing `to` out; see `Segment.hear`. */
+  hear?: boolean;
+  /** Pointed out on the monitor; see `Segment.show`. */
+  show?: boolean;
+  /** Part of a conversation (`Segment.talk`), held as `DirectorOptions.talk` says. */
+  talk: boolean;
+  /** Director time it first waited at the head of the queue for `to` to be there. */
+  heldSince?: number;
 }
 
 /** Everything a worker will still perform: the current beat, then the queue. */
@@ -275,6 +303,10 @@ interface IdleMind {
   lastTurn: number;
   /** Counts activities, for each step's unique key. */
   seq: number;
+  /** Not to stop and pat a pet going by again before this. */
+  patAfter: number;
+  /** Broken off holding a step to pat a pet: how far into it, to pick up from, ms. */
+  resume: number | null;
 }
 
 /** What every figure on the floor has: where it is, where it is going, and what it shows. */
@@ -338,6 +370,12 @@ interface WorkerAgent extends Body {
   departed: boolean;
   /** The last event this worker performed; context for the next one. */
   lastEvent?: AgentopiaEvent;
+  /**
+   * What each worker of the session last finished saying to this one, as the
+   * event it said it for (`Beat.eventTs`): a line for this event or a later
+   * one answers a beat for it, and an older one does not.
+   */
+  heard: Map<string, number>;
 }
 
 /**
@@ -410,6 +448,14 @@ const PACE_PAUSE_MS = 1200;
 export const TEMPO_PER_BEAT = 0.35;
 export const TEMPO_MAX = 2;
 const BUBBLE_MS = 3500;
+/**
+ * The longest a line said to someone waits for them to be there and free to
+ * hear it (a helper still walking in, a lead still busy), before it is said
+ * anyway.
+ */
+const AWAIT_MS = 10_000;
+/** The longest anyone stands hearing someone out who has yet to say anything. */
+const HEAR_MAX_MS = 8000;
 const LAG_HURRY_MS = 2000;
 const LAG_SPRINT_MS = 6000;
 /**
@@ -435,13 +481,31 @@ function reopened(event: AgentopiaEvent): boolean {
 }
 
 /**
- * Opening or closing a conversation, with no work in it: neither brings a
- * session that is off the floor onto it. The desktop app ends its resumed
- * threads in a batch when it quits, and each would otherwise walk in only to
- * walk straight out again.
+ * Housekeeping, with no work in it: opening or closing a conversation,
+ * compacting it, or a helper stopping. None brings a session that is off the
+ * floor onto it. The desktop app ends its resumed threads in a batch when it
+ * quits, and compacts a finished thread between turns (the compaction and its
+ * summarizer stopping are all that fire), and each would otherwise walk in
+ * only to walk straight out again.
  */
 function bookkeeping(event: AgentopiaEvent): boolean {
-  return reopened(event) || event.kind === 'session.end';
+  return (
+    reopened(event) ||
+    event.kind === 'session.end' ||
+    event.kind === 'context.compact' ||
+    event.kind === 'context.compacted' ||
+    event.kind === 'worker.stop'
+  );
+}
+
+/**
+ * The turn is over but subagents are still out. A lead can hand work to a
+ * background agent and end its turn at once: the session then waits on you,
+ * and the lead may doze off in its chair, but it stays at its desk, and its
+ * helpers are busy, though no hook fires while one of them is thinking.
+ */
+function helpersOut(state: SessionState): boolean {
+  return state.phase === 'waiting_on_user' && subagentCount(state) > 0;
 }
 
 /** With idle life on, a lead quiet this long between turns gets up to do something. */
@@ -455,6 +519,35 @@ const STROLL = 0.75;
 const PACE = 0.45;
 
 const PERFORMING = new Set<ActorState>(['working', 'slump', 'talking', 'waiting']);
+
+/** A pet that comes this near an idle avatar is in reach to pat, in tiles. */
+const PAT_REACH = 1.1;
+/** How likely an idle avatar is to pat a pet that comes within reach. */
+const PAT_CHANCE = 0.45;
+/** After a pat in passing, how long before the same avatar stops for another, ms. */
+const PAT_COOLDOWN_MS = 20_000;
+/** Patting one in passing: what stands for its activity. */
+const PAT_IN_PASSING = 'pet-pat';
+/**
+ * What an avatar may break off from to pat a pet going by: standing about, a
+ * drink or a snack, a book, a look at the board. Not a chat, a nap, a seat,
+ * nor anything it is working with its hands.
+ */
+const PATTABLE_FROM = new Set<IdleAct>(['sway', 'swing', 'study', 'read', 'drink', 'eat']);
+/** What a pet may be doing to be patted, or played with: on its feet, or sat about, awake. */
+const PET_FREE = new Set<PetView['act']>([
+  'stand',
+  'walk',
+  'trot',
+  'sniff',
+  'sit',
+  'gaze',
+  'loaf',
+  'stretch',
+  'play',
+  'beg',
+  'groom',
+]);
 
 function dist(a: Point, b: Point): number {
   return Math.hypot(a.x - b.x, a.y - b.y);
@@ -488,7 +581,26 @@ export interface DirectorOptions {
    * `pets` are the office pets who live on the floor (see `pets.ts`).
    */
   idleLife?: { residents: number; pets?: readonly PetKind[] };
+  /**
+   * How long conversations are held: each line a lead and its helpers say to
+   * each other, and a lead's ask of the human, for `lineMs`; each reply (and
+   * the human's answer) for `replyMs` (see `Segment.talk`). Slower than
+   * `TALK_TIMING`, the waits for a listener scale with it, and a backlog
+   * never hurries a conversation or skips it: for a view people watch to
+   * follow along, like the website's hero. Left out, `TALK_TIMING`: the floor
+   * keeps up with the agents.
+   */
+  talk?: TalkTiming;
 }
+
+/** How long a line of conversation and a reply are held, in ms. */
+export interface TalkTiming {
+  lineMs: number;
+  replyMs: number;
+}
+
+/** The floor's conversations: as quick as the agents' own exchanges. */
+export const TALK_TIMING: TalkTiming = { lineMs: TALK_MS, replyMs: REPLY_MS };
 
 /**
  * The idle life every office view runs: six avatars about at all times, and
@@ -514,6 +626,8 @@ function newMind(now: number): IdleMind {
     pair: null,
     lastTurn: -1,
     seq: 0,
+    patAfter: 0,
+    resume: null,
   };
 }
 
@@ -563,7 +677,19 @@ export class Director {
   private residentSeq = 0;
   /** The office pets, made on the first frame. */
   private petLife: PetLife | null = null;
+  /** The pets as they were last frame, which idle avatars see. */
+  private petViews: PetView[] = [];
+  /** Chance for pats in passing: a stream of its own, so pets never shift the avatars' own. */
+  private petRng: Rng | null = null;
+  /** Each avatar's pets in reach, already met: one chance to pat a pet each time it comes by. */
+  private petMeets = new Map<string, Set<string>>();
+  /** Where each pet step's pet was when its spot beside it was worked out. */
+  private petAnchors = new WeakMap<IdleStep, Point>();
   private readonly petKinds: readonly PetKind[];
+  /** See `DirectorOptions.talk`. */
+  private readonly talk: TalkTiming;
+  /** How many times slower than the floor's its conversations are: the waits for them scale by it. */
+  private readonly talkSlow: number;
 
   constructor(options: DirectorOptions) {
     this.clock = options.clock;
@@ -571,7 +697,24 @@ export class Director {
     this.choreography = options.choreography ?? null;
     this.headcount = Math.max(0, options.idleLife?.residents ?? 0);
     this.petKinds = options.idleLife?.pets ?? [];
-    this.human = new HumanLife(this.headcount > 0 ? this.rng : null, this.clock.now());
+    this.talk = options.talk ?? TALK_TIMING;
+    this.talkSlow = Math.max(1, this.talk.lineMs / TALK_MS);
+    this.human = new HumanLife(
+      this.headcount > 0 ? this.rng : null,
+      this.clock.now(),
+      this.talk.replyMs
+    );
+  }
+
+  /**
+   * How fast a worker's animation and dwell run: its backlog's tempo, except
+   * in a line of a conversation played slow on purpose (`talk`).
+   */
+  private tempoOf(worker: WorkerAgent): number {
+    if (this.talkSlow > 1 && worker.current?.talk && PERFORMING.has(worker.state)) {
+      return 1;
+    }
+    return tempoFor(worker);
   }
 
   private get idleLife(): boolean {
@@ -668,10 +811,17 @@ export class Director {
     if (!choreography) {
       return;
     }
+    // A goodbye is said once: a helper already on its way out (its hand-back
+    // and its stop both say it is done) has nothing more to stage.
+    if (choreography.departs && run.workers.get(event.worker)?.departing) {
+      return;
+    }
     for (const id of this.targetsFor(run, choreography, event)) {
       this.perform(run, choreography, event, id);
     }
-    if (choreography.lead) {
+    // The lead stages alongside only someone who is there: no briefing for a
+    // helper with no spot to stand at, no thanks to one never seen.
+    if (choreography.lead && run.workers.has(event.worker)) {
       const lead = this.ensureWorker(run, LEAD_WORKER, undefined, false);
       if (lead) {
         const ctx = this.contextFor(run, event, lead);
@@ -894,7 +1044,13 @@ export class Director {
     return {
       station: segment.station,
       state: segment.state,
-      minMs: segment.minMs,
+      minMs:
+        segment.talk === 'line'
+          ? this.talk.lineMs
+          : segment.talk === 'reply'
+            ? this.talk.replyMs
+            : segment.minMs,
+      talk: segment.talk !== undefined,
       eventTs,
       openSlots: new Set(segment.openSlot ? [segment.openSlot] : []),
       bubble: segment.bubble,
@@ -903,6 +1059,9 @@ export class Director {
       answer: segment.answer
         ? { answer: segment.answer, key: `${eventTs}#${++this.answers}` }
         : undefined,
+      to: segment.to,
+      hear: segment.hear,
+      show: segment.show,
     };
   }
 
@@ -985,7 +1144,7 @@ export class Director {
 
       for (const worker of run.workers.values()) {
         this.tickWorker(run, worker, now, dtMs, speed, idleMs);
-        advancePhase(worker, dtMs * tempoFor(worker));
+        advancePhase(worker, dtMs * this.tempoOf(worker));
       }
       for (const [id, worker] of [...run.workers]) {
         if (worker.departed) {
@@ -1011,11 +1170,13 @@ export class Director {
           state: worker.state,
           station: worker.station,
           bubble: worker.bubbleUntil > now ? worker.bubble : undefined,
+          to: worker.current?.to && PERFORMING.has(worker.state) ? worker.current.to : undefined,
+          show: worker.current?.show && worker.state === 'talking' ? true : undefined,
           progress: worker.mind ? this.idleProgress(worker, now) : this.beatProgress(worker, now),
           facing: worker.facing,
           stress,
           phase: worker.phaseMs,
-          tempo: tempoFor(worker),
+          tempo: this.tempoOf(worker),
           activity: this.activityOf(worker),
         });
       }
@@ -1065,14 +1226,15 @@ export class Director {
     }
 
     const human = this.human.frame(now, dtMs, this.humanCues());
+    const pets = this.petFrame(now, dtMs, actors);
     return {
       at: now,
-      actors,
+      actors: actors.map((a) => withFetch(a, pets)),
       desks: desks.sort((a, b) => a.slot - b.slot),
       waiting,
-      human,
+      human: withFetch(human, pets),
       lagMs: worstLag,
-      pets: this.petFrame(now, dtMs, actors),
+      pets,
     };
   }
 
@@ -1118,9 +1280,18 @@ export class Director {
       if (
         worker.current.openSlots.size === 0 &&
         worker.beatPlayedMs >= minMs &&
+        this.heardOut(run, worker, worker.current, now) &&
         this.loopDone(worker)
       ) {
         run.playedEventTs = Math.max(run.playedEventTs, worker.current.eventTs);
+        if (worker.current.to && worker.current.state === 'talking') {
+          // Said: whoever it was said to has heard it.
+          const listener = run.workers.get(worker.current.to);
+          listener?.heard.set(
+            worker.id,
+            Math.max(listener.heard.get(worker.id) ?? -Infinity, worker.current.eventTs)
+          );
+        }
         if (worker.current.answer) {
           // Answered: nothing to linger for, straight back to the desk.
           worker.emptySince = now - LINGER_MS - 1;
@@ -1132,7 +1303,12 @@ export class Director {
 
     // New work waits for what the worker is doing between beats to come to a
     // natural stop: a pacing leg lands, a swivel comes back round.
-    if (!worker.current && worker.queue.length > 0 && this.readyForWork(worker)) {
+    if (
+      !worker.current &&
+      worker.queue.length > 0 &&
+      this.readyForWork(worker) &&
+      this.listenerReady(run, worker, worker.queue[0], now)
+    ) {
       worker.emptySince = null;
       worker.pace = null;
       worker.current = worker.queue.shift();
@@ -1150,7 +1326,7 @@ export class Director {
     // A long-running open beat keeps its bubble up for the duration — the
     // difference between "compiling for 90 seconds" and "looks stuck".
     if (worker.current?.openSlots.size && worker.current.bubble) {
-      worker.bubbleUntil = now + 1000;
+      worker.bubbleUntil = Math.max(worker.bubbleUntil, now + 1000);
     }
 
     // Queue drained and this worker is leaving: out through the door. The
@@ -1218,7 +1394,7 @@ export class Director {
     worker.pos = { ...worker.target };
 
     // Through the door and gone — but only once the last beat is done.
-    if (worker.departing && !worker.current) {
+    if (worker.departing && !worker.current && worker.queue.length === 0) {
       worker.departed = true;
       worker.state = 'walking';
       return;
@@ -1233,7 +1409,14 @@ export class Director {
       if (worker.current.bubble && !worker.current.said) {
         worker.current.said = true;
         worker.bubble = worker.current.bubble;
-        worker.bubbleUntil = now + BUBBLE_MS;
+        worker.bubbleUntil = now + (worker.current.talk ? BUBBLE_MS * this.talkSlow : BUBBLE_MS);
+        // A reply goes up as the line it answers comes down; not a line
+        // the listener has gone on to say to someone else.
+        const listener = worker.current.to ? run.workers.get(worker.current.to) : undefined;
+        const elsewhere = listener?.current?.to !== undefined && listener.current.to !== worker.id;
+        if (listener && !listener.current?.openSlots.size && !elsewhere) {
+          listener.bubbleUntil = Math.min(listener.bubbleUntil, now);
+        }
       }
       worker.state = worker.current.state;
       worker.station = worker.current.station;
@@ -1250,8 +1433,9 @@ export class Director {
     const atHome = dist(worker.pos, home) < 0.1;
     // Still working, however long since the last hook: the model is writing
     // its reply or its next call, and no hook fires until it is done. Quiet
-    // alone is no reason to sleep; only a session waiting on the user is.
-    if (run.state.phase === 'working') {
+    // alone is no reason to sleep; only a session waiting on the user is, and
+    // then only for the lead while any helper is still out.
+    if (run.state.phase === 'working' || (worker.helper !== null && helpersOut(run.state))) {
       this.think(worker, now, home, atHome);
       return;
     }
@@ -1354,6 +1538,53 @@ export class Director {
   }
 
   /**
+   * Whether a line said to someone can be said now: they are there, at their
+   * spot, and free to hear it (doing nothing else, or already hearing this
+   * worker out). An answer to something they have just said is said at once,
+   * free or not. Someone leaving, or gone, is not waited for; nor is anyone
+   * for longer than `AWAIT_MS`.
+   */
+  private listenerReady(run: SessionRun, worker: WorkerAgent, beat: Beat, now: number): boolean {
+    if (!beat.to || beat.hear) {
+      return true;
+    }
+    const listener = run.workers.get(beat.to);
+    if (!listener || listener.departing || listener.departed) {
+      return true;
+    }
+    const there = dist(listener.pos, listener.target) < 0.05;
+    const answering = (worker.heard.get(beat.to) ?? -Infinity) >= beat.eventTs;
+    const free =
+      answering ||
+      !listener.current ||
+      (listener.current.hear === true && listener.current.to === worker.id);
+    if (there && free) {
+      return true;
+    }
+    beat.heldSince ??= now;
+    return now - beat.heldSince >= AWAIT_MS * this.talkSlow;
+  }
+
+  /**
+   * Whether someone hearing another out has heard them: they have said
+   * something to it for this beat's event or a later one, or gone, or kept it waiting
+   * longer than `HEAR_MAX_MS`.
+   */
+  private heardOut(run: SessionRun, worker: WorkerAgent, beat: Beat, now: number): boolean {
+    if (!beat.hear || !beat.to) {
+      return true;
+    }
+    const speaker = run.workers.get(beat.to);
+    if (!speaker || speaker.departed) {
+      return true;
+    }
+    if ((worker.heard.get(beat.to) ?? -Infinity) >= beat.eventTs) {
+      return true;
+    }
+    return now - worker.beatStartedAt >= HEAR_MAX_MS * this.talkSlow;
+  }
+
+  /**
    * Whether the loop the worker is in has come round to its end, once asked
    * to stop: the first call marks where the loop ends, and it is done there.
    */
@@ -1396,12 +1627,14 @@ export class Director {
       return;
     }
     const last = worker.queue[worker.queue.length - 1];
+    // Conversations played slow on purpose are there to be followed: they stay.
+    const kept = (beat: Beat): boolean => beat === last || (this.talkSlow > 1 && beat.talk);
     for (const beat of worker.queue) {
-      if (beat !== last) {
+      if (!kept(beat)) {
         run.playedEventTs = Math.max(run.playedEventTs, beat.eventTs);
       }
     }
-    worker.queue = [last];
+    worker.queue = worker.queue.filter(kept);
   }
 
   /** The monitor shows whatever the session is running right now, lead first. */
@@ -1515,6 +1748,16 @@ export class Director {
       asked,
       answer,
       taken: (spot) => claimed.some((c) => dist(c, spot) < 0.6),
+      pets: this.freePets(),
+      petAt: (id) => {
+        const pet = this.petViews.find((p) => p.id === id);
+        return pet ? { ...pet.pos } : null;
+      },
+      pat: (id, by) => {
+        const reaction = this.petLife?.pat(id, this.clock.now(), by) ?? null;
+        return reaction ? { ms: reaction.ms, grumpy: reaction.mood === 'grumpy' } : null;
+      },
+      fetching: (id) => this.ballOut(id, HUMAN_ID),
     };
   }
 
@@ -1575,6 +1818,7 @@ export class Director {
       departing: false,
       sentOff: false,
       departed: false,
+      heard: new Map(),
     };
     const home = this.homeOf(run, worker);
     worker.pos = instant ? { ...home } : { ...(donor?.pos ?? STATIONS.door.spot) };
@@ -1672,6 +1916,7 @@ export class Director {
       return [];
     }
     this.petLife ??= new PetLife(this.petKinds, this.rng, now);
+    this.petRng ??= seededRng(Math.floor(this.rng() * 2 ** 32));
     const avatars = actors.map((a) => ({
       avatar: a.avatar ?? a.id,
       pos: a.pos,
@@ -1687,7 +1932,174 @@ export class Director {
         body.mind ? body.mind.steps.slice(body.mind.index).map((step) => step.spot) : []
       ),
     ];
-    return this.petLife.frame(now, dtMs, avatars, claimed);
+    this.petViews = this.petLife.frame(now, dtMs, avatars, claimed, this.petCompany());
+    return this.petViews;
+  }
+
+  /** Every idle avatar (and the human) with a pet: on the way over, patting it, or playing with it. */
+  private petCompany(): PetCompany[] {
+    const out: PetCompany[] = [];
+    for (const body of this.idlers()) {
+      const step = body.mind?.steps[body.mind.index];
+      if (step?.pet === undefined || (step.act !== 'pat' && step.act !== 'play')) {
+        continue;
+      }
+      out.push({
+        pet: step.pet,
+        avatar: body.avatar,
+        pos: { ...body.pos },
+        act: step.act,
+        there: body.mind?.heldSince !== null,
+        toward: { ...(step.faceTo ?? body.pos) },
+      });
+    }
+    const human = this.human.company();
+    if (human) {
+      out.push(human);
+    }
+    return out;
+  }
+
+  /** Is this pet off after a ball `avatar` threw, or bringing it back? */
+  private ballOut(petId: string, avatar: string): boolean {
+    const game = this.petViews.find((p) => p.id === petId)?.game;
+    return game?.kind === 'fetch' && game.with === avatar && game.stage !== 'ready';
+  }
+
+  /** Is some idle avatar (or the human) going to see this pet, or with it already? */
+  private petTaken(petId: string, except?: Body): boolean {
+    if (this.human.petId() === petId) {
+      return true;
+    }
+    return this.idlers().some(
+      (body) =>
+        body !== except &&
+        body.mind !== undefined &&
+        body.mind.steps.slice(body.mind.index).some((step) => step.pet === petId)
+    );
+  }
+
+  /** The pets free to be patted or played with: down on the floor, awake, and nobody else's. */
+  private freePets(self?: Body): IdlePet[] {
+    return this.petViews
+      .filter(
+        (pet) =>
+          pet.z < 0.01 &&
+          pet.mood === undefined &&
+          PET_FREE.has(pet.act) &&
+          !this.petTaken(pet.id, self)
+      )
+      .map((pet) => ({ id: pet.id, kind: pet.kind, pos: { ...pet.pos } }));
+  }
+
+  /**
+   * An idle avatar a pet comes by may stop and pat it: once a time it comes
+   * within reach, by chance, unless it is busy with something it can't put
+   * down. Whatever it was holding waits, and picks up where it left off.
+   */
+  private patInPassing(body: Body, mind: IdleMind, now: number): void {
+    const rng = this.petRng;
+    if (!rng || this.petViews.length === 0) {
+      return;
+    }
+    const met = this.petMeets.get(body.avatar) ?? new Set<string>();
+    this.petMeets.set(body.avatar, met);
+    const inReach = this.petViews.filter((pet) => dist(pet.pos, body.pos) <= PAT_REACH);
+    for (const id of [...met]) {
+      if (!inReach.some((pet) => pet.id === id)) {
+        met.delete(id);
+      }
+    }
+    const step = mind.steps[mind.index];
+    const free =
+      mind.pair === null &&
+      now >= mind.patAfter &&
+      (!step ||
+        (step.pet === undefined &&
+          !step.seated &&
+          (mind.heldSince === null || PATTABLE_FROM.has(step.act))));
+    for (const pet of inReach) {
+      if (met.has(pet.id)) {
+        continue;
+      }
+      met.add(pet.id);
+      if (!free || rng() >= PAT_CHANCE) {
+        continue;
+      }
+      const ok = this.freePets(body).find((p) => p.id === pet.id);
+      const spot = ok && besidePet(ok.pos, ok.kind, body.pos);
+      if (!ok || !spot) {
+        continue;
+      }
+      const pat: IdleStep = {
+        spot,
+        pet: ok.id,
+        faceTo: ok.pos,
+        act: 'pat',
+        ms: 2000,
+      };
+      mind.patAfter = now + PAT_COOLDOWN_MS;
+      if (!step) {
+        mind.activity = PAT_IN_PASSING;
+        mind.steps = [pat];
+        mind.index = 0;
+        mind.seq += 1;
+      } else {
+        mind.resume = mind.heldSince === null ? null : now - mind.heldSince;
+        mind.steps = [...mind.steps.slice(0, mind.index), pat, ...mind.steps.slice(mind.index)];
+      }
+      mind.heldSince = null;
+      mind.viaDone = false;
+      return;
+    }
+  }
+
+  /**
+   * A step with a pet keeps beside it: where to stand is worked out again
+   * whenever the pet has moved off, and the avatar faces it, until it gets
+   * there; in a game it keeps facing that way while the pet dashes about in
+   * front of it. False when the pet is nowhere to be found.
+   */
+  private keepBesidePet(body: Body, mind: IdleMind, step: IdleStep): boolean {
+    const pet = this.petViews.find((p) => p.id === step.pet);
+    if (!pet) {
+      return false;
+    }
+    // Changed in place: the steps after this one with the pet (the game
+    // after the pat) share the spot, and where it faces.
+    const at = this.petAnchors.get(step);
+    if (!at || (dist(at, pet.pos) > 0.3 && dist(body.pos, step.spot) > 0.05)) {
+      const beside = at ? besidePet(pet.pos, pet.kind, body.pos) : null;
+      if (beside) {
+        Object.assign(step.spot, beside);
+      }
+      this.petAnchors.set(step, { ...pet.pos });
+    }
+    if (mind.heldSince === null) {
+      step.faceTo = Object.assign(step.faceTo ?? {}, pet.pos);
+    }
+    return true;
+  }
+
+  /**
+   * Arrived beside a pet to pat it: the pet takes it as it will, and the pat
+   * lasts as long as its reaction. A grumpy one wants no game after.
+   */
+  private patPet(body: Body, mind: IdleMind, step: IdleStep): void {
+    const reaction =
+      step.pet === undefined
+        ? null
+        : (this.petLife?.pat(step.pet, this.clock.now(), body.pos) ?? null);
+    if (!reaction) {
+      // It can't be patted now (mid-jump, say): leave it be.
+      step.ms = 0;
+      mind.steps = mind.steps.filter((s, i) => i <= mind.index || s.pet !== step.pet);
+      return;
+    }
+    step.ms = reaction.ms;
+    if (reaction.mood === 'grumpy') {
+      mind.steps = mind.steps.filter((s, i) => i <= mind.index || s.pet !== step.pet);
+    }
   }
 
   // ---- idle life --------------------------------------------------------------
@@ -1817,6 +2229,7 @@ export class Director {
       worker.helper === null &&
       !run.closing &&
       (run.state.phase === 'waiting_on_user' || run.state.phase === 'empty') &&
+      !helpersOut(run.state) &&
       idleMs > LEAD_IDLE_AFTER_MS
     );
   }
@@ -1882,7 +2295,8 @@ export class Director {
       (seat, slot) => this.desks[slot] === null && !taken(seat)
     );
     const heard = (opening: string): boolean => this.heardChats.includes(opening);
-    return { rng: this.rng, from: body.pos, desk, freeDesks, taken, heard };
+    const pets = this.freePets(body);
+    return { rng: this.rng, from: body.pos, desk, freeDesks, taken, heard, pets };
   }
 
   /** Someone between activities, who did not just do this one, and could join in. */
@@ -1981,7 +2395,8 @@ export class Director {
 
   private finish(body: Body, mind: IdleMind, now: number): void {
     const last = mind.steps[mind.steps.length - 1];
-    mind.last = mind.activity;
+    // A pat in passing is no activity of its own: the one before still counts.
+    mind.last = mind.activity === PAT_IN_PASSING ? mind.last : mind.activity;
     mind.activity = null;
     mind.steps = [];
     mind.index = 0;
@@ -2015,10 +2430,20 @@ export class Director {
     if (!mind) {
       return;
     }
+    this.patInPassing(body, mind, now);
     if (mind.steps.length === 0 && now >= mind.restUntil) {
       this.choose(body, now);
     }
     const step = mind.steps[mind.index];
+    if (step?.pet !== undefined && !this.keepBesidePet(body, mind, step)) {
+      // The pet has gone (there are none now): on with the rest.
+      mind.steps = mind.steps.filter((s) => s.pet !== step.pet);
+      mind.heldSince = null;
+      if (mind.index >= mind.steps.length) {
+        this.finish(body, mind, now);
+      }
+      return;
+    }
     if (!step) {
       // Resting between activities, wherever it got up.
       if (!this.stroll(body, dtMs, STROLL, 'walking')) {
@@ -2038,8 +2463,15 @@ export class Director {
       return;
     }
     if (mind.heldSince === null) {
-      mind.heldSince = now;
+      // Back to what it broke off to pat a pet: on from where it was.
+      mind.heldSince = mind.resume !== null && step.pet === undefined ? now - mind.resume : now;
+      if (step.pet === undefined) {
+        mind.resume = null;
+      }
       mind.pair?.arrived.add(body.avatar);
+      if (step.act === 'pat') {
+        this.patPet(body, mind, step);
+      }
     }
     let done: boolean;
     if (step.act === 'chat' && mind.pair) {
@@ -2070,7 +2502,10 @@ export class Director {
         body.bubbleUntil = now + starts[turn + 1] - elapsed - 250;
       }
     } else {
-      done = now - mind.heldSince >= step.ms;
+      // A game of fetch ends with the ball back in hand.
+      done =
+        now - mind.heldSince >= step.ms &&
+        !(step.act === 'play' && step.pet !== undefined && this.ballOut(step.pet, body.avatar));
       body.state = stateForAct(step.act);
     }
     if (done) {
@@ -2111,7 +2546,32 @@ export class Director {
       blind: there ? step.blind : undefined,
       pull: there ? step.pull : undefined,
       arms: there ? step.arms : undefined,
+      pet: step.pet,
       key: `${body.avatar}#${mind.seq}.${mind.index}`,
     };
   }
+}
+
+/**
+ * An avatar playing fetch, as the dog reports the game: the ball in hand only
+ * while it is ready to throw, and where the game has got to.
+ */
+function withFetch(actor: Actor, pets: readonly PetView[]): Actor {
+  const act = actor.activity;
+  if (act?.act !== 'play' || act.pet === undefined) {
+    return actor;
+  }
+  const game = pets.find((p) => p.id === act.pet)?.game;
+  if (game?.kind !== 'fetch' || game.with !== (actor.avatar ?? actor.id)) {
+    return actor;
+  }
+  const stage = game.stage ?? 'ready';
+  return {
+    ...actor,
+    activity: {
+      ...act,
+      prop: stage === 'ready' ? act.prop : undefined,
+      fetch: { stage, ms: game.ms ?? 0 },
+    },
+  };
 }

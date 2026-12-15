@@ -118,6 +118,7 @@ describe('the idle activity list', () => {
         from: { x: 13, y: 15 },
         freeDesks: DESKS.map((d) => d.seat),
         taken: () => false,
+        pets: [{ id: 'pet/cat', kind: 'cat', pos: { x: 12, y: 15 } }],
       };
       const plans = activity.plan(ctx);
       expect(plans).not.toBeNull();
@@ -245,7 +246,12 @@ describe('Director with idle life', () => {
   });
 
   it('keeps each resident busy with a mix of everything on the list, never twice running', () => {
-    const { clock, director } = office();
+    const clock = manualClock(1000);
+    const director = new Director({
+      clock,
+      rng: seededRng(7),
+      idleLife: { residents: 4, pets: ['cat', 'dog'] },
+    });
     const seen = new Set<string>();
     const lastBy = new Map<string, string>();
     run(director, clock, 20 * 60_000, (frame) => {
@@ -262,6 +268,8 @@ describe('Director with idle life', () => {
         }
       }
     });
+    // A pat in passing is no activity on the list, just a moment out of one.
+    seen.delete('pet-pat');
     expect([...seen].sort()).toEqual(IDLE_ACTIVITIES.map((a) => a.id).sort());
   });
 
@@ -407,6 +415,22 @@ describe('Director with idle life', () => {
     expect(lead.activity).toBeUndefined();
     // Back at its desk, or pacing beside it over the prompt.
     const seat = DESKS[back.desks[0].slot].seat;
+    expect(Math.hypot(lead.pos.x - seat.x, lead.pos.y - seat.y)).toBeLessThan(1);
+  });
+
+  it('keeps a lead at its desk while a helper works on after the turn ends', () => {
+    const { clock, director } = office();
+    director.ingest(ev('session.start', 'a'));
+    director.ingest(ev('worker.start', 'a', { worker: 'a1', workerType: 'general-purpose' }));
+    run(director, clock, 4000);
+    director.ingest(ev('turn.stop', 'a'));
+    let wandered = false;
+    const frame = run(director, clock, LEAD_IDLE_AFTER_MS + 60_000, (f) => {
+      wandered = wandered || leads(f)[0].activity !== undefined;
+    });
+    expect(wandered).toBe(false);
+    const lead = leads(frame)[0];
+    const seat = DESKS[frame.desks[0].slot].seat;
     expect(Math.hypot(lead.pos.x - seat.x, lead.pos.y - seat.y)).toBeLessThan(1);
   });
 

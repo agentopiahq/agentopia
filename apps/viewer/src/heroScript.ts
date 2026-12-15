@@ -1,4 +1,12 @@
-import { AgentopiaEvent, LEAD_WORKER, Rng, ToolKind, ToolStatus } from '@agentopia/core';
+import {
+  AgentopiaEvent,
+  CYCLE_MS,
+  LEAD_WORKER,
+  Rng,
+  TalkTiming,
+  ToolKind,
+  ToolStatus,
+} from '@agentopia/core';
 
 /**
  * The mock sessions the marketing site's hero plays.
@@ -18,6 +26,28 @@ import { AgentopiaEvent, LEAD_WORKER, Rng, ToolKind, ToolStatus } from '@agentop
 export const HERO_EPOCH = 1_000_000;
 /** How many agents can be at work at once. */
 export const HERO_SLOTS = 3;
+
+/**
+ * A line of conversation in the hero, in ms: a lead briefing a helper, a
+ * helper reporting back, a lead asking the human. Five of the mouth's loops.
+ */
+export const HERO_LINE_MS = 5 * CYCLE_MS.talking;
+/**
+ * A reply in the hero, in ms: a helper's "on it!", a lead's thanks, and the
+ * human's answer, all alike. Four of the mouth's loops: a spoken reply always
+ * finishes its last one, so a reply lasts a whole number of them.
+ */
+export const HERO_REPLY_MS = 4 * CYCLE_MS.talking;
+/**
+ * How long the hero holds its conversations (`DirectorOptions.talk`): a good
+ * deal slower than the floor, since visitors are there to follow along, not
+ * to keep up.
+ */
+export const HERO_TALK: TalkTiming = { lineMs: HERO_LINE_MS, replyMs: HERO_REPLY_MS };
+/** A line said and its reply. */
+const EXCHANGE_MS = HERO_LINE_MS + HERO_REPLY_MS;
+/** About how long a helper takes to walk in from the door to its lead's desk. */
+const WALK_IN_MS = 5000;
 
 /** One task an agent might be given, and what working on it touches. */
 export interface HeroTask {
@@ -405,6 +435,23 @@ const HELPER_BRIEFS: Record<HelperType, ReadonlyArray<(t: HeroTask, rng: Rng) =>
   ],
 };
 
+/** What a helper of each type reports back to its lead, for a task, before it leaves. */
+const HELPER_REPORTS: Record<HelperType, ReadonlyArray<(t: HeroTask, rng: Rng) => string>> = {
+  Explore: [
+    (t, rng) => `found it: ${fileName(pick(rng, t.read))} is where it starts`,
+    (t, rng) => `${pick(rng, t.search)} turns up in ${2 + Math.floor(rng() * 5)} places`,
+    (t, rng) => `only ${fileName(pick(rng, t.edit))} touches it`,
+  ],
+  Plan: [
+    (t, rng) => `start with ${fileName(pick(rng, t.edit))}, then the tests`,
+    () => 'three steps, smallest first',
+  ],
+  'general-purpose': [
+    (t, rng) => `${fileName(pick(rng, t.edit))} looks fine to me`,
+    () => 'all green here',
+  ],
+};
+
 /** One event of a session, at an offset into the chunk being written. */
 interface Beat {
   at: number;
@@ -462,15 +509,17 @@ class TurnWriter {
     });
     this.emit(at, { kind: 'tool.start', worker, tool: tool('in_progress') });
     this.emit(at + 200, { kind: 'approval.request', worker, tool: tool('pending') });
-    const decided = at + 200 + between(this.rng, 4500, 7000);
+    // Long enough for the walk over and the ask to be heard out.
+    const decided = at + 200 + between(this.rng, 4500, 7000) + HERO_LINE_MS;
     if (this.rng() < 0.2) {
       this.emit(decided, { kind: 'approval.denied', worker, tool: tool('pending') });
       this.emit(decided + 300, { kind: 'tool.end', worker, tool: tool('failed') });
-      return decided + 300;
+      return decided + 300 + HERO_REPLY_MS;
     }
     const ms = kind === 'execute' ? between(this.rng, 1200, 2200) : between(this.rng, 600, 1200);
     this.emit(decided + ms, { kind: 'tool.end', worker, tool: tool('completed') });
-    return decided + ms;
+    // The answer given, and the walk back, before the next thing.
+    return decided + ms + HERO_REPLY_MS;
   }
 
   /** Calls one after another, a breath between each, returning when the last ends. */
@@ -500,7 +549,11 @@ class TurnWriter {
     if (rng() < 0.55) {
       // Helpers file in to dig while the lead thinks it through.
       const count = rng() < 0.3 ? 2 : 1;
-      let until = this.call(at + 600, ['think', 'plan the change']);
+      // The lead thinks it through once its helpers have been briefed.
+      let until = this.call(at + 600 + WALK_IN_MS + count * EXCHANGE_MS, [
+        'think',
+        'plan the change',
+      ]);
       const briefed: string[] = [];
       for (let i = 0; i < count; i++) {
         const helper = `helper-${this.id}-${helpers.next++}`;
@@ -524,11 +577,17 @@ class TurnWriter {
           ['read', pick(rng, t.read)],
           ...(rng() < 0.5 ? [['read', pick(rng, t.edit)] as Call] : []),
         ];
-        const done = this.sequence(start + 800, digs, helper);
-        this.emit(done + 300, { kind: 'worker.stop', worker: helper });
+        // To work once it has walked in and been told what to do.
+        const done = this.sequence(start + WALK_IN_MS + (i + 1) * EXCHANGE_MS, digs, helper);
+        this.emit(done + 300, {
+          kind: 'worker.stop',
+          worker: helper,
+          meta: { text: pick(rng, HELPER_REPORTS[type])(t, rng) },
+        });
         until = Math.max(until, done + 300);
       }
-      at = until + 700;
+      // Reported back and thanked before the lead goes on.
+      at = until + 700 + EXCHANGE_MS;
     } else if (rng() < 0.6) {
       at = this.call(at, ['think', 'plan the change']) + 500;
     }

@@ -1,7 +1,18 @@
-import { ANSWER_MS, HumanAnswer } from './choreography';
+import { HumanAnswer, REPLY_MS } from './choreography';
 import { Rng, seededRng } from './clock';
 import type { Actor } from './director';
-import { ArmSwing, SOFA_SEATS, Seat, between, pickArmSwing } from './idle';
+import {
+  ArmSwing,
+  IdlePet,
+  PAT_GAP,
+  SOFA_SEATS,
+  Seat,
+  besidePet,
+  between,
+  pickArmSwing,
+} from './idle';
+import type { PetCompany } from './petLife';
+import type { PetKind } from './pets';
 import { isWalkable, route } from './route';
 import { Point, WALK_TILES_PER_SEC } from './stations';
 
@@ -19,6 +30,9 @@ import { Point, WALK_TILES_PER_SEC } from './stations';
  * to wherever they are sitting and asks (the `human` station). The human
  * thinks it over for as long as you take to decide, then answers: a nod, a
  * thumbs up or a word for a yes, a shake of the head or a word for a no.
+ * With the office pets about, they stop to pat one that comes by while they
+ * stand about or walk across the floor, and now and then get up to go and
+ * play with one, then go back to where they were.
  *
  * The human is always there, idle life or not, because an approval needs
  * someone to walk to. Without idle life they stay on the corner sofa; with it
@@ -176,16 +190,72 @@ export interface HumanCues {
   answer?: { answer: HumanAnswer; key: string };
   /** Is someone else at, or headed for, this spot? */
   taken(spot: Point): boolean;
+  /** The office pets free to be patted or played with: none without idle life. */
+  pets?: readonly IdlePet[];
+  /** Where a pet is now, or null when it is nowhere to be found. */
+  petAt?(id: string): Point | null;
+  /** Is a pet off after a ball the human threw, or bringing it back? */
+  fetching?(id: string): boolean;
+  /**
+   * Pat a pet, standing at `by`: how long it takes it for, ms, and whether it
+   * took it badly; null when it can't be patted right now.
+   */
+  pat?(id: string, by: Point): { ms: number; grumpy: boolean } | null;
+}
+
+/** How near a pet comes before the human may stop and pat it, in tiles. */
+const HUMAN_PAT_REACH = 1.3;
+/** How likely the human is to stop for a pet that comes within reach. */
+const HUMAN_PAT_CHANCE = 0.5;
+/** How long after one pat before the human stops for another, ms. */
+const HUMAN_PAT_COOLDOWN_MS = 25_000;
+/** How likely, when the human would move on, they go and play with a pet instead. */
+const HUMAN_PLAY_CHANCE = 0.3;
+/** The furthest the human goes out of their way to play with a pet, in tiles. */
+const HUMAN_PLAY_REACH = 9;
+/** How long a game with a pet goes on, ms. */
+const HUMAN_PLAY_MS: [number, number] = [9_000, 16_000];
+/** How long the human stays put at least, once back from a pet, ms. */
+const HUMAN_BACK_MS = 8_000;
+/**
+ * How much further to the side of a pet the human stands than an avatar
+ * does: they are the bigger, and reach down to it from further off.
+ */
+const HUMAN_PAT_GAP = 1.2;
+
+/** Going over to a pet, and patting it, and playing with it after. */
+interface PetVisit {
+  pet: string;
+  kind: PetKind;
+  /** Where the human stands for it, and what they face: the pet, where it was. */
+  spot: Point;
+  faceTo: Point;
+  /** A game after the pat, or only the pat. */
+  play: boolean;
+  phase: 'going' | 'there' | 'pat' | 'play';
+  /** When the pat, or the game, is over. */
+  until: number;
+  /** Where to go after: back where they were, or on where they were headed. */
+  then: Point[];
+  key: string;
 }
 
 export class HumanLife {
   private pos: Point;
   private facing: 1 | -1 = 1;
   private at: HumanSpot;
-  /** Getting there: out to the doorstep of the old spot, along a route, in from the new one's. */
+  /** The places still to get to, in turn: the doorstep of a spot, the spot, a pet. */
   private legs: Point[] = [];
+  /** The way to the place being got to now (`target`), round the furniture or straight. */
   private path: Point[] = [];
-  /** Settled at a spot (sat, or standing about), rather than on the way to one. */
+  private target: Point | null = null;
+  /** The first leg is a straight step out of a seat onto clear floor. */
+  private straightOut = false;
+  /** On the way somewhere. */
+  private walking = false;
+  /** On the open floor, routed round the furniture, rather than stepping out of a seat or into it. */
+  private routed = false;
+  /** Settled at a spot (sat, or standing about), rather than on the way or with a pet. */
   private settled = true;
   private stayUntil: number;
   private talkUntil = 0;
@@ -198,17 +268,27 @@ export class HumanLife {
   /** How long to stay at the spot being walked to, once there. */
   private pendingStay = 0;
   /** The answer being given, until when, and which ask it answers. */
-  private answering: { answer: HumanAnswer; until: number } | null = null;
+  private answering: { answer: HumanAnswer; since: number; until: number } | null = null;
   private answeredKey = '';
   /** How the arms swing, standing about: picked afresh at each spot. */
   private arms: ArmSwing = 'with';
+  /** Over at a pet, or on the way. */
+  private visit: PetVisit | null = null;
+  /** No stopping for a pet in passing before this. */
+  private patAfter = 0;
+  /** The pets in reach already rolled for, until they wander off. */
+  private readonly met = new Set<string>();
   private readonly rng: Rng | null;
+
+  /** How long an answer is given for: a nod held, a word left up. */
+  private readonly answerMs: number;
 
   /**
    * `roam`: move between spots (the office has idle life). Off, the human
    * stays at home and draws no chance at all, so nothing else's changes.
    */
-  constructor(rng: Rng | null, now: number) {
+  constructor(rng: Rng | null, now: number, answerMs = REPLY_MS) {
+    this.answerMs = answerMs;
     this.rng = rng ? seededRng(Math.floor(rng() * 2 ** 32)) : null;
     this.at = HUMAN_HOME;
     this.pos = { ...HUMAN_HOME.spot };
@@ -228,7 +308,28 @@ export class HumanLife {
 
   /** Where the human is now, and where they are going to be: nobody else plans either. */
   claims(): Point[] {
-    return [this.pos, this.at.spot];
+    return this.visit ? [this.pos, this.at.spot, this.visit.spot] : [this.pos, this.at.spot];
+  }
+
+  /** The pet the human is going to see, or is with, if any. */
+  petId(): string | null {
+    return this.visit?.pet ?? null;
+  }
+
+  /** The human with a pet this frame, for the pet to wait for them, or to play. */
+  company(): PetCompany | null {
+    const v = this.visit;
+    if (!v) {
+      return null;
+    }
+    return {
+      pet: v.pet,
+      avatar: HUMAN_ID,
+      pos: { ...this.pos },
+      act: v.phase === 'play' ? 'play' : 'pat',
+      there: v.phase !== 'going',
+      toward: { ...v.faceTo },
+    };
   }
 
   /** You spoke: the human talks, and says what they asked for. */
@@ -248,19 +349,27 @@ export class HumanLife {
   frame(now: number, dtMs: number, cues: HumanCues): Actor {
     if (cues.pinned || cues.asked) {
       this.stayUntil = Math.max(this.stayUntil, now + SETTLE_MS);
+      // Someone needs them: back to where they sit, the pet can wait.
+      if (this.visit) {
+        this.endVisit();
+      }
     }
+    this.meetPets(now, cues);
     if (this.settled && now >= this.stayUntil && this.rng) {
       this.moveOn(now, cues);
     }
-    if (!this.settled) {
+    if (this.walking) {
       this.walk(now, dtMs);
+    }
+    if (this.visit) {
+      this.withPet(now, cues);
     }
     if (cues.answer && cues.answer.key !== this.answeredKey) {
       this.answeredKey = cues.answer.key;
-      this.answering = { answer: cues.answer.answer, until: now + ANSWER_MS };
+      this.answering = { answer: cues.answer.answer, since: now, until: now + this.answerMs };
       if (cues.answer.answer.line) {
         this.bubble = cues.answer.answer.line;
-        this.bubbleUntil = now + ANSWER_MS;
+        this.bubbleUntil = now + this.answerMs;
       }
     }
     if (this.answering && now >= this.answering.until) {
@@ -268,7 +377,7 @@ export class HumanLife {
     }
     const answer = this.answering?.answer;
     const gesture = answer && answer.gesture !== 'say' ? answer.gesture : undefined;
-    const state: Actor['state'] = !this.settled
+    const state: Actor['state'] = this.walking
       ? 'walking'
       : now < this.talkUntil || answer?.gesture === 'say'
         ? 'talking'
@@ -277,7 +386,7 @@ export class HumanLife {
           : cues.asked
             ? 'thinking'
             : 'idle';
-    const key = `${state}|${gesture ?? ''}`;
+    const key = `${state}|${gesture ?? ''}|${this.visit?.phase ?? ''}`;
     if (key !== this.stateKey) {
       this.stateKey = key;
       this.stateSince = now;
@@ -292,18 +401,34 @@ export class HumanLife {
       pos: { ...this.pos },
       state,
       bubble: now < this.bubbleUntil ? this.bubble : undefined,
-      progress: 0,
+      // How far through its answer, so a nod or a shake plays out over the whole of it.
+      progress: this.answering ? Math.min(1, (now - this.answering.since) / this.answerMs) : 0,
       facing: this.facing,
       stress: 0,
       phase: now - this.stateSince,
       tempo: 1,
-      activity: this.settled ? this.activity() : undefined,
+      activity: this.walking ? undefined : this.activity(),
       gesture,
     };
   }
 
-  /** What the human is doing where they are. */
+  /** What the human is doing where they are: at their spot, or with a pet. */
   private activity(): Actor['activity'] {
+    const v = this.visit;
+    if (v) {
+      const playing = v.phase === 'play';
+      return {
+        id: 'human-pet',
+        act: playing ? 'play' : 'pat',
+        prop: playing ? (v.kind === 'cat' ? 'wand' : 'ball') : undefined,
+        faceTo: v.faceTo,
+        pet: v.pet,
+        key: v.key,
+      };
+    }
+    if (!this.settled) {
+      return undefined;
+    }
     const key = `${HUMAN_ID}#${this.seq}`;
     const faceTo = this.at.faceTo;
     if (this.at.pose === 'stand') {
@@ -318,11 +443,22 @@ export class HumanLife {
     };
   }
 
-  /** Get up and go and sit somewhere else, if anywhere is free. */
+  /** Get up and go and sit somewhere else, if anywhere is free; or go and play with a pet. */
   private moveOn(now: number, cues: HumanCues): void {
     const rng = this.rng;
     if (!rng) {
       return;
+    }
+    if (cues.pets && cues.pets.length > 0 && !cues.pinned && rng() < HUMAN_PLAY_CHANCE) {
+      const near = cues.pets.filter((p) => dist(p.pos, this.pos) <= HUMAN_PLAY_REACH);
+      const pet = near[Math.floor(rng() * near.length)];
+      const spot = pet && besidePet(pet.pos, pet.kind, this.pos, PAT_GAP[pet.kind] * HUMAN_PAT_GAP);
+      if (pet && spot && !cues.taken(spot)) {
+        const [lo, hi] = STAY_MS[this.at.pose];
+        this.pendingStay = between(rng, lo, hi);
+        this.startVisit(pet, spot, true);
+        return;
+      }
     }
     const free = HUMAN_SPOTS.filter((s) => s !== this.at && !cues.taken(s.spot));
     if (free.length === 0) {
@@ -345,12 +481,163 @@ export class HumanLife {
     if (next.pose === 'stand') {
       this.arms = pickArmSwing(rng);
     }
-    this.legs = [doorstepOf(this.at), doorstepOf(next), next.spot];
+    const legs = [doorstepOf(this.at), doorstepOf(next), next.spot];
     this.at = next;
     this.settled = false;
     this.seq += 1;
     // The first leg, out of the seat onto clear floor, is a straight step.
-    this.path = [this.legs[0]];
+    this.go(legs, true);
+  }
+
+  /**
+   * A pet that comes within reach may get a pat: once a time it comes by, by
+   * chance, while the human stands about or is walking across the floor —
+   * not sat down, and not while anyone needs them.
+   */
+  private meetPets(now: number, cues: HumanCues): void {
+    const rng = this.rng;
+    if (!rng || !cues.pets) {
+      return;
+    }
+    const inReach = cues.pets.filter((p) => dist(p.pos, this.pos) <= HUMAN_PAT_REACH);
+    for (const id of [...this.met]) {
+      if (!inReach.some((p) => p.id === id)) {
+        this.met.delete(id);
+      }
+    }
+    const free =
+      this.visit === null &&
+      now >= this.patAfter &&
+      !cues.pinned &&
+      !cues.asked &&
+      this.answering === null &&
+      now >= this.talkUntil &&
+      ((this.settled && this.at.pose === 'stand') || (this.walking && this.routed));
+    for (const pet of inReach) {
+      if (this.met.has(pet.id)) {
+        continue;
+      }
+      this.met.add(pet.id);
+      if (!free || rng() >= HUMAN_PAT_CHANCE) {
+        continue;
+      }
+      const spot = besidePet(pet.pos, pet.kind, this.pos, PAT_GAP[pet.kind] * HUMAN_PAT_GAP);
+      if (!spot) {
+        continue;
+      }
+      this.patAfter = now + HUMAN_PAT_COOLDOWN_MS;
+      if (this.settled) {
+        this.pendingStay = Math.max(this.stayUntil - now, HUMAN_BACK_MS);
+      }
+      this.startVisit(pet, spot, false);
+      return;
+    }
+  }
+
+  /**
+   * Off to a pet: from where they stand or sit (and back there after), or
+   * from partway along a walk (and on along it after).
+   */
+  private startVisit(pet: IdlePet, spot: Point, play: boolean): void {
+    const fromSeat = this.settled && this.at.pose !== 'stand';
+    const then = this.walking
+      ? [...(this.target ? [this.target] : []), ...this.legs]
+      : fromSeat
+        ? [doorstepOf(this.at), this.at.spot]
+        : [this.at.spot];
+    this.seq += 1;
+    this.visit = {
+      pet: pet.id,
+      kind: pet.kind,
+      spot,
+      faceTo: { ...pet.pos },
+      play,
+      phase: 'going',
+      until: Infinity,
+      then,
+      key: `${HUMAN_ID}#pet${this.seq}`,
+    };
+    this.settled = false;
+    this.stayUntil = Infinity;
+    this.go(fromSeat ? [doorstepOf(this.at), spot] : [spot], fromSeat);
+    // Already beside it: no walk at all.
+    if (dist(this.pos, spot) < 0.05) {
+      this.walking = false;
+      this.visit.phase = 'there';
+    }
+  }
+
+  /** One frame with the pet: getting there, patting it, playing with it. */
+  private withPet(now: number, cues: HumanCues): void {
+    const v = this.visit;
+    if (!v) {
+      return;
+    }
+    const at = cues.petAt?.(v.pet) ?? null;
+    if (!at) {
+      this.endVisit();
+      return;
+    }
+    if (v.phase === 'going') {
+      return;
+    }
+    // Facing it, as walking faces where it goes.
+    if (Math.abs(v.faceTo.x - this.pos.x) > 1e-6) {
+      this.facing = v.faceTo.x >= this.pos.x ? 1 : -1;
+    }
+    if (v.phase === 'there') {
+      const took = cues.pat?.(v.pet, this.pos) ?? null;
+      if (!took) {
+        this.endVisit();
+        return;
+      }
+      v.phase = 'pat';
+      v.until = now + took.ms;
+      v.play = v.play && !took.grumpy;
+      return;
+    }
+    // A game of fetch ends with the ball back in hand.
+    if (now < v.until || (v.phase === 'play' && cues.fetching?.(v.pet) === true)) {
+      return;
+    }
+    if (v.phase === 'pat' && v.play && this.rng) {
+      v.phase = 'play';
+      v.until = now + between(this.rng, HUMAN_PLAY_MS[0], HUMAN_PLAY_MS[1]);
+      return;
+    }
+    this.endVisit();
+  }
+
+  /** Done with the pet, or called away: back where they were, or on where they were going. */
+  private endVisit(): void {
+    const v = this.visit;
+    if (!v) {
+      return;
+    }
+    this.visit = null;
+    this.go(v.then, false);
+  }
+
+  /** Set off for `legs` in turn; the first a straight step (out of a seat) if `straightOut`. */
+  private go(legs: Point[], straightOut: boolean): void {
+    this.legs = [...legs];
+    this.path = [];
+    this.target = null;
+    this.straightOut = straightOut;
+    this.walking = true;
+  }
+
+  /** Got to the end of the legs: to a pet, or to their spot. */
+  private arrive(now: number): void {
+    this.walking = false;
+    this.target = null;
+    if (this.visit) {
+      this.visit.phase = 'there';
+      return;
+    }
+    this.settled = true;
+    this.pos = { ...this.at.spot };
+    this.stayUntil = now + this.pendingStay;
   }
 
   /** One frame of the walk: out of the old spot, round the furniture, into the new. */
@@ -358,15 +645,18 @@ export class HumanLife {
     let left = (WALK_TILES_PER_SEC * STROLL * dtMs) / 1000;
     while (left > 0) {
       if (this.path.length === 0) {
-        this.legs.shift();
-        if (this.legs.length === 0) {
-          this.settled = true;
-          this.pos = { ...this.at.spot };
-          this.stayUntil = now + this.pendingStay;
+        const next = this.legs.shift();
+        if (!next) {
+          this.arrive(now);
           return;
         }
-        // Across the floor round the furniture; the last leg, into the seat, straight.
-        this.path = this.legs.length === 1 ? [this.legs[0]] : route(this.pos, this.legs[0]);
+        // Across the floor round the furniture; out of a seat and into one, straight.
+        const into = this.legs.length === 0 && !this.visit && this.at.pose !== 'stand';
+        const straight = this.straightOut || into;
+        this.straightOut = false;
+        this.target = next;
+        this.routed = !straight;
+        this.path = straight ? [next] : route(this.pos, next);
         if (this.path.length === 0) {
           continue;
         }

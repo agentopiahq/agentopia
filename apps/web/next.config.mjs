@@ -6,8 +6,16 @@ const FRAME_ANCESTORS = [
   'http://localhost:*',
 ];
 
+import { createMDX } from 'fumadocs-mdx/next';
+
+/** The docs' pages (src/content/docs), compiled by Fumadocs. */
+const withMDX = createMDX();
+
+/** The pages that answer `Accept: text/markdown` with their markdown (src/proxy.ts). */
+const NEGOTIATED = ['/', '/about', '/privacy', '/terms', '/docs', '/docs/:path+'];
+
 /** @type {import('next').NextConfig} */
-module.exports = {
+const config = {
   transpilePackages: ['@agentopia/lib', '@agentopia/viewer', '@agentopia/core'],
   reactStrictMode: true,
   // The office's bottom corners hold its credits and controls.
@@ -19,12 +27,15 @@ module.exports = {
         source: '/s/:slug*',
         destination: '/api/script/:slug*',
       },
+      // The docs pages' markdown twins: the page's path with `.md`.
+      { source: '/docs.md', destination: '/api/docs-md' },
+      { source: '/docs/:path+.md', destination: '/api/docs-md/:path+' },
     ];
   },
   headers: async () => [
     // Pages answer `Accept: text/markdown` with their markdown (src/proxy.ts),
     // so caches must keep the two apart.
-    ...['/', '/about', '/privacy', '/terms'].map((source) => ({
+    ...NEGOTIATED.map((source) => ({
       source,
       headers: [{ key: 'Vary', value: 'Accept' }],
     })),
@@ -53,6 +64,11 @@ module.exports = {
       ],
     },
   ],
+  experimental: {
+    // The site and the docs each have their own root layout, so a URL that
+    // matches neither gets app/global-not-found.tsx.
+    globalNotFound: true,
+  },
   images: {
     remotePatterns: [
       {
@@ -64,3 +80,5 @@ module.exports = {
     ],
   },
 };
+
+export default withMDX(config);

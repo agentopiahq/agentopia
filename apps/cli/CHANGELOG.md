@@ -1,6 +1,34 @@
 # agentopiahq
 
-## 0.5.0 - 2026-12-02
+## `0.7.0` - 2026-12-14
+
+### Minor Changes
+
+- [#132](https://github.com/agentopiahq/agentopia/pull/132) [`1273575`](https://github.com/agentopiahq/agentopia/commit/127357511036a86d178bbcec2288da64c496fb12) - A lead and its helpers now talk to each other, face to face. The lead waits for a new helper to walk in, turns to it and says what it was asked to do (the subagent's own task description), pointing it out on its monitor with a pointer, and the helper answers that it is on it. When the helper is done it reports back with how its report starts, the lead thanks it, and only then does it leave. Before, the brief was said to nobody, often after the helper had gone, and the report was never said at all.
+
+### Patch Changes
+
+- [#132](https://github.com/agentopiahq/agentopia/pull/132) [`1273575`](https://github.com/agentopiahq/agentopia/commit/127357511036a86d178bbcec2288da64c496fb12) - A lead's question to you stays up for the whole line when you say yes straight away, instead of vanishing a second later.
+
+- [#131](https://github.com/agentopiahq/agentopia/pull/131) [`b5953c7`](https://github.com/agentopiahq/agentopia/commit/b5953c7a0c17bcdf2bc99ed67e035382a3ce1528) - A session whose turn has ended while its subagents work on in the background no longer looks finished. Its helpers keep working at the desk instead of falling asleep, and its lead stays at the desk, dozing in its chair once things go quiet, instead of wandering off, until the last helper reports back.
+
+## `0.6.0` - 2026-12-05
+
+### Minor Changes
+
+- [#120](https://github.com/agentopiahq/agentopia/pull/120) [`0858644`](https://github.com/agentopiahq/agentopia/commit/0858644efcd6e11ee6208ad544af5bd4a24a8b14) - The sprint board is now the session board: every recorded session, past and live, sits on a sticky note in the column for where it is in its life (working, asking, idle, ended, archived), and moves on its own as sessions work, ask, go quiet and end. Threads you archive in the Claude desktop app get a column of their own. A chart of sessions a day for the last week replaces the made-up burndown.
+
+- [#122](https://github.com/agentopiahq/agentopia/pull/122) [`7fc7dbc`](https://github.com/agentopiahq/agentopia/commit/7fc7dbc43bfd6721a0c1db57225c11dd92c04355) - A long session name now wraps onto two lines over its own monitor, ending in an ellipsis, instead of running across the next desk.
+
+### Patch Changes
+
+- [#124](https://github.com/agentopiahq/agentopia/pull/124) [`ffaa2a7`](https://github.com/agentopiahq/agentopia/commit/ffaa2a7870650f45e6a0a968c091884955479552) - The lettering in the office's pills (a desk's "waiting on you", "needs approval" and "compacting" badges, its helper count, the "live" status pill, and the object popover's buttons and hints) now sits in the middle of the pill instead of low.
+
+- [#123](https://github.com/agentopiahq/agentopia/pull/123) [`a54ae92`](https://github.com/agentopiahq/agentopia/commit/a54ae927c72b2b1b0eba1db07dd0fb4028326317) - A desk no longer says "compacting" for good after its agent compacts between turns. It goes back to waiting on you once the summary is written, and a finished session that compacts stays off the floor.
+
+- [#109](https://github.com/agentopiahq/agentopia/pull/109) [`3602890`](https://github.com/agentopiahq/agentopia/commit/3602890f0e4c89181acdc956175ef8dfb384513b) - The human's speech bubble shows what a prompt says instead of the markup an app wrapped it in, such as a project's message envelope, a coordinator's note, a background task's notice or a system reminder. Messages with no one's words in them, like a CI update or a subagent's report, are named instead.
+
+## `0.5.0` - 2026-12-02
 
 ### Minor Changes
 
@@ -20,7 +48,7 @@
 
 - [#112](https://github.com/agentopiahq/agentopia/pull/112) [`3845753`](https://github.com/agentopiahq/agentopia/commit/38457534e0544ea65290952f897d6918232a5e20) - Helpers now leave the office when their subagent finishes, even when the agent never says goodbye. Some subagents (the web fetcher, for one) fire no stop hook, so their helper used to stay at the desk for the rest of the session; agentopia now takes the subagent handing its report back as the end of its work.
 
-## 0.4.0 - 2026-11-19
+## `0.4.0` - 2026-11-19
 
 ### Minor Changes
 
@@ -34,13 +62,13 @@
 
 - [#95](https://github.com/agentopiahq/agentopia/pull/95) [`7bfc077`](https://github.com/agentopiahq/agentopia/commit/7bfc077912ee61315012d197d792d16c50e6b27e) - The READMEs now lead Usage with `agentopia start`, and the `@agentopia/cli` README, which had fallen behind, matches the `agentopiahq` one again. The slogan at the top keeps its two lines on npm.
 
-## 0.3.0 - 2026-11-19
+## `0.3.0` - 2026-11-19
 
 ### Minor Changes
 
 - [#91](https://github.com/agentopiahq/agentopia/pull/91) [`1796255`](https://github.com/agentopiahq/agentopia/commit/17962551ce9a6adf0de6e7ffb0c97304a6a8af8c) - `agentopia start` is the one command to get going. It offers to install the agentopia plugin into Claude Code if it isn't there yet (`--yes` installs without asking), then serves the office in the background, so it stays open after you close the terminal. `agentopia status` says whether it is running and where, and `agentopia stop` stops it. There is one office at a time: `agentopia watch` and `agentopia claude` open the one already running instead of starting another, and a newer agentopia replaces an older one's office. The office also keeps serving the viewer it started with when agentopia is upgraded underneath it.
 
-## 0.2.0 - 2026-11-19
+## `0.2.0` - 2026-11-19
 
 ### Minor Changes
 
@@ -58,7 +86,7 @@
 
 - [#79](https://github.com/agentopiahq/agentopia/pull/79) [`41d133c`](https://github.com/agentopiahq/agentopia/commit/41d133cffe9ee77403899935eafb05fa62a202d9) - Turning the office now spins it about whatever is in the middle of the view, so a view zoomed in on one corner stays on that corner as it turns.
 
-## 0.1.0 - 2026-11-18
+## `0.1.0` - 2026-11-18
 
 First npm release: watch your coding agents working in a relaxing office.
 

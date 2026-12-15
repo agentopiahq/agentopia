@@ -7,6 +7,7 @@
 
 <p align="left">
   <a href="https://www.agentopia.town?utm_source=github_readme"><img src="https://img.shields.io/badge/website-www.agentopia.town-blue" alt="website"></a>&nbsp;
+  <a href="https://www.npmjs.com/package/agentopiahq"><img src="https://img.shields.io/npm/v/agentopiahq?color=green" alt="npm"></a>&nbsp;
   <a href="https://www.claudepluginhub.com/plugins/agentopiahq-agentopia-plugins-claude"><img src="https://www.claudepluginhub.com/badge/agentopiahq-agentopia-plugins-claude" alt="claude plugin hub"></a>
 </p>
 
@@ -17,8 +18,8 @@ desk, and its subagents join it as helpers. Their monitors pile up as the contex
 shows the breakdown. When the agent needs your OK, it walks over and asks. A whiteboard on the wall
 tallies the tokens spent. Everything stays local. Pour a coffee and watch the office work.
 
-See [ARCHITECTURE.md](./ARCHITECTURE.md) for the design and [ROADMAP.md](./ROADMAP.md) for what
-is next.
+See [ARCHITECTURE.md](./ARCHITECTURE.md) for the design and [the roadmap](https://www.agentopia.town/docs/roadmap)
+(`apps/web/src/content/docs/roadmap.md`) for what is next.
 
 ## Install
 

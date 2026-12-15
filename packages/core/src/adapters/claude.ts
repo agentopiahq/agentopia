@@ -39,6 +39,10 @@ const MCP_PREFIX = 'mcp__';
  */
 const HANDBACK_TOOL = 'SubagentHandback';
 
+/** The tools that bring in a helper; Claude Code's default helper is `general-purpose`. */
+const DELEGATION_TOOLS = new Set(['Agent', 'Task']);
+const DEFAULT_SUBAGENT = 'general-purpose';
+
 export function toolKindFor(name: string | undefined): ToolKind {
   if (!name) {
     return 'other';
@@ -82,8 +86,8 @@ function toolMeta(record: RawRecord): AgentopiaEvent['meta'] {
   if (typeof record.ms === 'number') {
     meta.durationMs = record.ms;
   }
-  if (record.spawn) {
-    meta.spawns = record.spawn;
+  if (record.spawn || DELEGATION_TOOLS.has(record.tool ?? '')) {
+    meta.spawns = record.spawn || DEFAULT_SUBAGENT;
   }
   if (record.rid) {
     meta.rid = record.rid;
@@ -169,11 +173,15 @@ function toEvent(record: RawRecord): AgentopiaEvent | null {
     case 'PreToolUse':
     case 'PostToolUse':
     case 'PostToolUseFailure': {
-      // A helper that has handed its report back is done, and leaves. Only the
-      // hand-back that went through counts; the rest of the call is not staged.
+      // A helper that has handed its report back is done, and leaves, saying
+      // how its report starts. Only the hand-back that went through counts;
+      // the rest of the call is not staged.
       if (record.tool === HANDBACK_TOOL && record.aid) {
         return record.ev === 'PostToolUse'
-          ? withMeta({ ...base, kind: 'worker.stop' }, { handback: true })
+          ? withMeta(
+              { ...base, kind: 'worker.stop' },
+              record.detail ? { handback: true, text: record.detail } : { handback: true }
+            )
           : null;
       }
       const status = TOOL_STATUS_BY_EVENT[record.ev];

@@ -108,7 +108,7 @@ describe('the server record', () => {
   it('answers who is on the port', async () => {
     const { port } = await serve();
 
-    expect(await probeServer(port)).toEqual({ pid: process.pid, version: VERSION });
+    expect(await probeServer(port)).toEqual({ pid: process.pid, version: VERSION, update: null });
   });
 
   it('finds the server the record names', async () => {

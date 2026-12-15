@@ -25,7 +25,7 @@ export type ActorState =
   | 'sprinting'
   | 'running' // flat out, the furthest behind: legs a blur
   | 'working' // typing at the monitor, or busy at a spot
-  | 'talking' // briefing a helper, asking the human, signing off
+  | 'talking' // briefing a helper, reporting back, asking the human, signing off
   | 'slump' // a tool call just failed
   | 'waiting' // your turn; standing by
   | 'pacing'
@@ -81,6 +81,33 @@ export interface Segment {
    * first, so the question goes before the answer comes.
    */
   answer?: HumanAnswer;
+  /**
+   * Who it is said to (or heard from): another worker of the same session,
+   * by id. The two turn to face each other for it. A line waits for whoever
+   * it is said to to be there and free to hear it, for a while; as it goes
+   * up, their own last line comes down, so a reply never talks over the line
+   * it answers.
+   */
+  to?: string;
+  /**
+   * Hearing `to` out: the beat lasts until `to` has said something to this
+   * worker for this event or a later one (an older line is no answer to it), or
+   * has gone, or has kept it waiting too long.
+   */
+  hear?: boolean;
+  /**
+   * Part of a conversation, and which part: a `line` said at length (a
+   * brief, a report, an ask of the human) or a `reply` (an "on it!", a
+   * thanks, the human's answer, or waiting to be told). The director holds
+   * it for the view's own length of that part (`DirectorOptions.talk`) in
+   * place of `minMs`.
+   */
+  talk?: 'line' | 'reply';
+  /**
+   * Shown as it is said: at its own desk, the speaker points at its monitor
+   * with a pointer, illustrating the line on the screen.
+   */
+  show?: boolean;
 }
 
 /** Closes an earlier open segment (see `Segment.openSlot`). */

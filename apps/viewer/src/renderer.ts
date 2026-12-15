@@ -40,6 +40,7 @@ import {
   DESK_STANCE,
   KEY_OFFSETS,
   RIG_SCALE,
+  SCREEN_OFFSETS,
   Vec,
   airborneOf,
   shadowOutline,
@@ -142,7 +143,7 @@ import { wrapTitle } from './titleWrap';
 import { UsageBoardState, glanceOf } from './usage';
 import { UsagePanel } from './usagePanel';
 import { Wind } from './wind';
-import { ZOOM_STEP, ZoomState, centreOn, panRoom } from './zoom';
+import { ZOOM_MAX, ZOOM_STEP, ZoomState, centreOn, panRoom } from './zoom';
 
 /**
  * The cartoon renderer: an OfficeFrame in, pixels out.
@@ -250,6 +251,10 @@ interface Standing {
   /** How far its drawing reaches round `box`, for telling what it overlaps, if not the avatar's. */
   outline?: Box3;
 }
+
+/** The dog's tennis ball, in sheet pixels, and its colours (as the dog's own, in pet.ts). */
+const BALL_R = 2.3;
+const BALL = { fill: '#d8ec55', line: '#6f7d1b', seam: '#ffffff' };
 
 /** One of the office pets, drawn among the cast. */
 interface PetSprite {
@@ -890,21 +895,42 @@ const inkMeasure =
 /** How far each lettered line's ink rises above its baseline, by face and words. */
 const inkAscents = new Map<string, number>();
 
-/** How far `text`'s letters rise above their baseline, in its own pixels. */
-function inkAscent(text: Text): number {
+/** How far `words` in `text`'s face rise above their baseline, in its own pixels. */
+function inkAscentOf(text: Text, words: string): number {
   const { fontWeight, fontSize, fontFamily } = text.style;
   const font = `${fontWeight} ${fontSize}px ${String(fontFamily)}`;
-  const key = `${font}|${text.text}`;
+  const key = `${font}|${words}`;
   let ascent = inkAscents.get(key);
   if (ascent === undefined) {
     ascent = fontSize * 0.72;
     if (inkMeasure) {
       inkMeasure.font = font;
-      ascent = inkMeasure.measureText(text.text).actualBoundingBoxAscent;
+      ascent = inkMeasure.measureText(words).actualBoundingBoxAscent;
     }
     inkAscents.set(key, ascent);
   }
   return ascent;
+}
+
+/** How far `text`'s letters rise above their baseline, in its own pixels. */
+function inkAscent(text: Text): number {
+  return inkAscentOf(text, text.text);
+}
+
+/**
+ * How far to drop `text` (anchored at its middle) so its letters, not its
+ * line box, sit in the middle of the pill round it. The hand's face carries
+ * far more room above its letters than below, so the line box's middle sits
+ * high and the letters look dropped. What is centred is the letters' body
+ * between the baseline and the top of an x, so a's and w's sit in the middle
+ * and the tails of g's and y's hang below it, as the eye expects; lettering
+ * with no small letters (a count, "+2") centres its own ink above the baseline.
+ */
+function inkOffset(text: Text): number {
+  const top = /[a-z]/.test(text.text) ? inkAscentOf(text, 'x') : inkAscent(text);
+  // The baseline, measured from the middle of the line box.
+  const baseline = baselineOf(text) - text.height / 2;
+  return -(baseline - top / 2);
 }
 
 /** Where Pixi letters `text`'s baseline, below the top of its box. */
@@ -981,6 +1007,8 @@ export class CartoonRenderer {
   private topLayer = new Container();
   private actors = new Map<string, ActorSprite>();
   private pets = new Map<string, PetSprite>();
+  /** A ball thrown for a pet in a game of fetch, while it is loose, by the pet's id. */
+  private balls = new Map<string, Graphics>();
   private desks: DeskOverlay[] = [];
   private standing: Baked[] = [];
   /** The things hung on the walls, over the sheet and under everything else. */
@@ -1174,9 +1202,19 @@ export class CartoonRenderer {
     // Ink measured before the faces landed was measured in the fallback.
     void fontsReady().then(() => {
       inkAscents.clear();
-      // Titles wrapped by the fallback's widths wrap again in the face.
+      // Titles wrapped by the fallback's widths wrap again in the face, and
+      // pills centre their letters again by the face's ink.
       for (const desk of this.desks) {
         desk.shownTitle = null;
+        desk.shownBadge = '';
+        desk.shownTag = '';
+      }
+      // The status pill, too, lettered again by the face's ink.
+      const shown = this.status.shown;
+      const bar = shown.indexOf('|');
+      if (bar >= 0) {
+        this.status.shown = '';
+        this.setStatus(shown.slice(0, bar), shown.slice(bar + 1));
       }
     });
 
@@ -1342,6 +1380,20 @@ export class CartoonRenderer {
   }
 
   /** Set the sky outside to `minutes` past its midnight; it runs on from there. */
+  /**
+   * Centre the camera on a spot on the floor (in tiles), zoomed in by `zoom`
+   * (1 to `ZOOM_MAX`), as if the viewer had panned and zoomed there: for a
+   * story that frames one desk up close.
+   */
+  lookAt(at: { x: number; y: number }, zoom: number): void {
+    if (!this.zoom) {
+      return;
+    }
+    const [x, y] = sheetPoint([at.x, at.y, 0], this.yaw);
+    this.zoom.zoom = Math.min(ZOOM_MAX, Math.max(1, zoom));
+    this.zoom.focus = { x, y };
+  }
+
   setSkyMinutes(minutes: number): void {
     this.skyClock.set(minutes, this.localMinutes);
   }
@@ -2063,9 +2115,13 @@ export class CartoonRenderer {
       .roundRect(STATUS_LINE.x, STATUS_LINE.y - h / 2, w, h, h / 2)
       .fill(live ? RED : PILL)
       .stroke({ color: INK, width: 1.4 });
-    text.position.set(STATUS_LINE.x + w / 2, STATUS_LINE.y);
+    // Both lines of lettering sit by their ink on the pill's middle.
+    text.position.set(STATUS_LINE.x + w / 2, STATUS_LINE.y + inkOffset(text));
     this.status.label.text = label;
-    this.status.label.position.set(STATUS_LINE.x + w + 10, STATUS_LINE.y);
+    this.status.label.position.set(
+      STATUS_LINE.x + w + 10,
+      STATUS_LINE.y + (label ? inkOffset(this.status.label) : 0)
+    );
   }
 
   render(frame: OfficeFrame): void {
@@ -2102,6 +2158,21 @@ export class CartoonRenderer {
       const sprite = this.pets.get(pet.id) ?? this.spawnPet(pet);
       this.updatePet(sprite, pet, frame.at, rigResolution);
       cast.push({ node: sprite.root, box: sprite.box, outline: sprite.outline });
+    }
+    for (const pet of frame.pets) {
+      const ball = pet.game?.ball;
+      if (typeof ball === 'object') {
+        cast.push(this.updateBall(pet.id, ball.pos, ball.z));
+      } else {
+        this.balls.get(pet.id)?.destroy();
+        this.balls.delete(pet.id);
+      }
+    }
+    for (const [id, ball] of [...this.balls]) {
+      if (!seenPets.has(id)) {
+        ball.destroy();
+        this.balls.delete(id);
+      }
     }
     for (const [id, sprite] of [...this.pets]) {
       if (!seenPets.has(id)) {
@@ -3494,6 +3565,7 @@ export class CartoonRenderer {
       if (badge) {
         overlay.badgeText.text = badge.text;
         const w = overlay.badgeText.width + 18;
+        overlay.badgeText.y = inkOffset(overlay.badgeText);
         const h = overlay.badgeText.height + 4;
         overlay.badgeBg.clear();
         overlay.badgeBg
@@ -3510,6 +3582,7 @@ export class CartoonRenderer {
       if (tagKey) {
         overlay.tagText.text = tagKey;
         const w = Math.max(24, overlay.tagText.width + 12);
+        overlay.tagText.y = inkOffset(overlay.tagText);
         const h = overlay.tagText.height + 2;
         overlay.tagBg.clear();
         overlay.tagBg
@@ -3685,14 +3758,18 @@ export class CartoonRenderer {
 
     const t = at / 1000;
     // Typing, its hands go to where the desk's keys are from this view.
-    let keys: [Vec, Vec] | undefined;
-    if (own) {
-      const key = (o: V3): Vec => {
-        const [kx, ky] = sheetPoint([root[0] + o[0], root[1] + o[1], o[2]], this.yaw);
-        return { x: (kx - x) / RIG_SCALE, y: (ky - y) / RIG_SCALE };
-      };
-      keys = [key(KEY_OFFSETS[0]), key(KEY_OFFSETS[1])];
-    }
+    // Showing a helper something, its pointer goes to where the monitor is.
+    const toRig = (o: V3): Vec => {
+      const [kx, ky] = sheetPoint([root[0] + o[0], root[1] + o[1], o[2]], this.yaw);
+      return { x: (kx - x) / RIG_SCALE, y: (ky - y) / RIG_SCALE };
+    };
+    const keys: [Vec, Vec] | undefined = own
+      ? [toRig(KEY_OFFSETS[0]), toRig(KEY_OFFSETS[1])]
+      : undefined;
+    const screen: [Vec, Vec] | undefined =
+      actor.show && sprite.seat !== null
+        ? [toRig(SCREEN_OFFSETS[0]), toRig(SCREEN_OFFSETS[1])]
+        : undefined;
     // The pose loops on the worker's own animation clock, which the director
     // runs at its tempo and starts over with each state, so the loop drawn is
     // the loop the director waits on; hand-made frames fall back to the
@@ -3702,6 +3779,7 @@ export class CartoonRenderer {
       back: view.back,
       square,
       keys,
+      screen,
       sit: sprite.sit,
       clock: t,
       travel: sprite.travel,
@@ -3792,6 +3870,39 @@ export class CartoonRenderer {
     this.shadows
       .ellipse(sx - 1, sy, size.length * 14 * shrink, size.length * 5 * shrink)
       .fill({ color: styleHex(SHEET.shadow), alpha: SHEET.shadowAlpha });
+  }
+
+  /**
+   * A tennis ball thrown for the dog, loose: in the air (its shadow on the
+   * floor under it), bouncing, or lying on the floor.
+   */
+  private updateBall(id: string, at: { x: number; y: number }, z: number): Standing {
+    let g = this.balls.get(id);
+    if (!g) {
+      g = new Graphics();
+      g.circle(0, -BALL_R, BALL_R)
+        .fill(styleHex(BALL.fill))
+        .stroke({ color: styleHex(BALL.line), width: 0.7 });
+      g.arc(-BALL_R * 1.1, -BALL_R, BALL_R, -0.9, 0.9).stroke({
+        color: styleHex(BALL.seam),
+        width: 0.5,
+      });
+      this.balls.set(id, g);
+      this.actorLayer.addChild(g);
+    }
+    const [x, y] = sheetPoint([at.x, at.y, z], this.yaw);
+    g.position.set(x, y);
+    const [sx, sy] = sheetPoint([at.x, at.y, 0], this.yaw);
+    const shrink = Math.max(0.4, 1 - z);
+    this.shadows
+      .ellipse(sx, sy, BALL_R * 1.3 * shrink, BALL_R * 0.5 * shrink)
+      .fill({ color: styleHex(SHEET.shadow), alpha: SHEET.shadowAlpha });
+    const r = 0.07;
+    const box: Box3 = [
+      [at.x - r, at.y - r, z],
+      [at.x + r, at.y + r, z + r * 2],
+    ];
+    return { node: g, box, outline: box };
   }
 
   /** A character's flat blue shadow, on the floor layer under everyone. */

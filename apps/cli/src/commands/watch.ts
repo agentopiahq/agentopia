@@ -13,7 +13,7 @@ import {
   writeServerRecord,
 } from '../serverRecord';
 import { resolveSessionId } from '../session';
-import { startAutoUpdate } from '../update/autoUpdate';
+import { AutoUpdate, startAutoUpdate } from '../update/autoUpdate';
 import { officeQuiet } from '../update/quiet';
 import { VersionStore } from '../update/store';
 import { VERSION } from '../version';
@@ -116,10 +116,13 @@ export async function watchSession(options: WatchOptions): Promise<number> {
 
   const detached = process.env.AGENTOPIA_DETACHED === '1';
   const stamp = (): string => (detached ? `[${new Date().toISOString()}] ` : '');
+  let updates: AutoUpdate | null = null;
+  const updateStatus = (): ReturnType<AutoUpdate['status']> | null => updates?.status() ?? null;
   let running = await startOfficeServer({
     viewerDist,
     port: options.port,
     busOverride,
+    updateStatus,
     warm: !sessionId,
   });
   const replayParam = options.replay ? '&replay' : '';
@@ -165,7 +168,7 @@ export async function watchSession(options: WatchOptions): Promise<number> {
     process.on('SIGHUP', () => resolve());
   });
 
-  const updates = sessionId
+  updates = sessionId
     ? null
     : startAutoUpdate({
         detached,
@@ -194,7 +197,13 @@ export async function watchSession(options: WatchOptions): Promise<number> {
             `${stamp()}agentopia ${version} did not start; staying on ${VERSION}. ` +
               'It will not be tried again.\n'
           );
-          running = await startOfficeServer({ viewerDist, port, busOverride, warm: !sessionId });
+          running = await startOfficeServer({
+            viewerDist,
+            port,
+            busOverride,
+            updateStatus,
+            warm: !sessionId,
+          });
           record();
           return false;
         },

@@ -68,7 +68,9 @@ export class PetRig {
       drawPet(g, this.kind, pose, pet.id, clock);
       drawReactionFx(g, this.kind, pet.act, pose, t, reactionMs(this.kind, pet.act));
     } else {
-      drawPet(g, this.kind, petPose(pet, t, travel), pet.id, clock);
+      const pose = petPose(pet, t, travel);
+      pose.mouthBall = pet.game?.ball === 'mouth';
+      drawPet(g, this.kind, pose, pet.id, clock);
     }
     this.source?.update();
   }

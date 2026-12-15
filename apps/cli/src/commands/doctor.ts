@@ -6,16 +6,8 @@ import { paint } from '../format';
 import { HARNESSES, harnessIds } from '../harness';
 import { PluginInstaller } from '../install';
 import { agentopiaHome, findPluginsRoot, pluginDirFor } from '../paths';
-
-interface Check {
-  label: string;
-  ok: boolean;
-  detail: string;
-}
-
-function check(label: string, ok: boolean, detail: string): Check {
-  return { label, ok, detail };
-}
+import { Check, check, printChecks } from './checks';
+import { autoUpdateChecks } from './doctorUpdate';
 
 function readJson(path: string): Record<string, unknown> | null {
   try {
@@ -136,7 +128,7 @@ function checkInstall(bin: string, installer: PluginInstaller, pluginDir: string
   return checks;
 }
 
-export function runDoctor(): number {
+export async function runDoctor(): Promise<number> {
   const major = Number(process.versions.node.split('.')[0]);
   const checks: Check[] = [
     check('node >= 20', major >= 20, process.versions.node),
@@ -148,10 +140,11 @@ export function runDoctor(): number {
     checks.push(...checkHarness(id));
   }
 
-  for (const item of checks) {
-    const mark = item.ok ? paint.green('ok  ') : paint.red('fail');
-    process.stdout.write(`${mark} ${item.label.padEnd(22)} ${paint.dim(item.detail)}\n`);
-  }
+  printChecks(checks);
 
-  return checks.every((item) => item.ok) ? 0 : 1;
+  process.stdout.write(`\n${paint.bold('auto-update')}\n`);
+  const updates = await autoUpdateChecks();
+  printChecks(updates);
+
+  return [...checks, ...updates].every((item) => item.ok) ? 0 : 1;
 }

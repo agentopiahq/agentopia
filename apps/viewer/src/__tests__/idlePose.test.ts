@@ -22,6 +22,7 @@ const base = (): Pose => ({
   chin: null,
   held: null,
   sheet: null,
+  pointer: null,
   wheel: null,
   over: [false, false],
   overBelow: null,

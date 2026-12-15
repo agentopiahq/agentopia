@@ -36,8 +36,25 @@ export interface AutoUpdateOptions {
   env?: Record<string, string | undefined>;
 }
 
+/** Where the updater stands, as the floor server reports it on `/api/server` for `agentopia doctor`. */
+export interface AutoUpdateStatus {
+  /** Why it never downloads on its own in this server, or null when it does. */
+  off: string | null;
+  /** Started by `agentopia start`, so it switches itself over. */
+  detached: boolean;
+  /** A downloaded version this server is waiting to become. */
+  ready: {
+    version: string;
+    /** When this server first saw it ready. */
+    since: number;
+    /** When it switches, quiet or not: null in the foreground, which never does. */
+    switchBy: number | null;
+  } | null;
+}
+
 export interface AutoUpdate {
   stop(): void;
+  status(): AutoUpdateStatus;
   /** One round, as the timers run it: for tests. */
   tick(): Promise<void>;
 }
@@ -138,5 +155,20 @@ export function startAutoUpdate(options: AutoUpdateOptions): AutoUpdate {
       }
     },
     tick,
+    status: () => {
+      const ready = target();
+      const since = readyAt ?? now();
+      return {
+        off: autoUpdateOff(env),
+        detached: options.detached,
+        ready: ready
+          ? {
+              version: ready.version,
+              since,
+              switchBy: options.detached ? since + SWITCH_WITHIN_MS : null,
+            }
+          : null,
+      };
+    },
   };
 }

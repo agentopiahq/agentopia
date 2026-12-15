@@ -99,6 +99,31 @@ describe('normalizeClaudeCode', () => {
     expect(event).toMatchObject({ kind: 'worker.stop', worker: 'ag1', meta: { handback: true } });
   });
 
+  it('carries how a hand-back report starts, to be said to the lead', () => {
+    const event = normalizeClaudeCode(
+      raw({
+        ev: 'PostToolUse',
+        tool: 'SubagentHandback',
+        aid: 'ag1',
+        atype: 'web-fetch',
+        detail: 'Both pages say the same',
+      })
+    );
+
+    expect(event?.meta).toMatchObject({ handback: true, text: 'Both pages say the same' });
+  });
+
+  it.each([
+    ['Explore', 'Explore'],
+    [undefined, 'general-purpose'],
+  ])('marks an Agent call spawning %s as spawning %s', (spawn, type) => {
+    const event = normalizeClaudeCode(
+      raw({ ev: 'PreToolUse', tool: 'Agent', detail: 'Count files', spawn })
+    );
+
+    expect(event?.meta?.spawns).toBe(type);
+  });
+
   it.each(['PreToolUse', 'PostToolUseFailure'])(
     'stages nothing for a subagent hand-back %s',
     (ev) => {

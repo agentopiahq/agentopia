@@ -131,9 +131,11 @@ describe('HeroScript', () => {
     const started = events.filter(({ event }) => event.kind === 'worker.start');
     const stopped = events.filter(({ event }) => event.kind === 'worker.stop');
     expect(started.length).toBeGreaterThan(5);
-    expect(stopped.map(({ event }) => event.worker).sort()).toEqual(
-      started.map(({ event }) => event.worker).sort()
-    );
+    // Every helper started stops, but for one still at work as the hour runs out.
+    const stops = new Set(stopped.map(({ event }) => event.worker));
+    const done = started.filter(({ event }) => event.ts < HERO_EPOCH + HOUR - 60_000);
+    expect(done.filter(({ event }) => !stops.has(event.worker))).toEqual([]);
+    expect(stops.size).toBeGreaterThanOrEqual(done.length);
     // Each is briefed with what it is asked to do, and not all alike.
     const briefs = started.map(({ event }) => String(event.meta?.brief ?? ''));
     expect(briefs.every((b) => b.length > 0 && !b.includes(': go'))).toBe(true);

@@ -69,7 +69,8 @@ export class VersionStore {
     renameSync(tmp, path);
   }
 
-  private badList(): string[] {
+  /** Versions that would not start, never picked again. */
+  badList(): string[] {
     try {
       const parsed: unknown = JSON.parse(readFileSync(join(this.root, 'bad.json'), 'utf8'));
       return Array.isArray(parsed) ? parsed.filter((v): v is string => typeof v === 'string') : [];

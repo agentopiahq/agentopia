@@ -1,7 +1,10 @@
 #!/usr/bin/env node
 // Finishes the changelogs after `changeset version` (`yarn version-packages`
 // runs it right after), which Changesets has no hook for: it dates each
-// released version's heading, so `## 0.2.0` becomes `## 0.2.0 - 2026-11-18`.
+// released version's heading, so `## 0.2.0` becomes ``## `0.2.0` - 2026-11-18``
+// (the docs' changelog page includes the CLI's, and shows its headings as they are).
+// With no heading Changesets matches as a version (the backticks see to that),
+// it writes each new version right after the file's first line, its `# title`.
 // Only headings without a date are touched, so it is safe to run again. The
 // date is today's in the local time zone (`TZ`; the Release workflow pins it).
 import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
@@ -18,9 +21,9 @@ export function today(now = new Date()) {
   return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
 }
 
-/** Adds ` - date` to every version heading that has none. */
+/** Puts every undated version heading in backticks and adds ` - date`. */
 export function dateHeadings(changelog, date) {
-  return changelog.replace(HEADING, (_, version) => `## ${version} - ${date}`);
+  return changelog.replace(HEADING, (_, version) => `## \`${version}\` - ${date}`);
 }
 
 const root = join(fileURLToPath(new URL('.', import.meta.url)), '..');

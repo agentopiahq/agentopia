@@ -78,6 +78,28 @@ function blockedAlong(a: Point, b: Point, limit = Infinity): number {
 }
 
 /**
+ * Does the straight line from a to b run into a piece of furniture itself,
+ * not just its clearance? A piece either end is inside does not count: that
+ * is a walk to or from a spot tucked in it.
+ */
+function hitsFurniture(a: Point, b: Point): boolean {
+  const d = Math.hypot(b.x - a.x, b.y - a.y);
+  const n = Math.max(1, Math.ceil(d / 0.05));
+  return OBSTACLES.some((r) => {
+    if (inside(r, a.x, a.y, 0) || inside(r, b.x, b.y, 0)) {
+      return false;
+    }
+    for (let k = 1; k < n; k++) {
+      const t = k / n;
+      if (inside(r, a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, 0)) {
+        return true;
+      }
+    }
+    return false;
+  });
+}
+
+/**
  * A binary min-heap of grid cells keyed by f, ties broken by insertion order.
  * Kept in parallel arrays rather than one tuple per entry: a search pushes
  * thousands of entries, and the tuples were most of its garbage.
@@ -265,7 +287,9 @@ export function route(from: Point, to: Point): Point[] {
   ];
   // Pull it taut: from each waypoint, head straight for the furthest one
   // further on that a straight line reaches without crossing more blocked
-  // floor than the grid path did.
+  // floor than the grid path did, and never through the furniture itself
+  // (a walk that starts in a blocked cell, close by a wall, may otherwise
+  // spend its allowance cutting a corner).
   const through: number[] = [0];
   for (let k = 1; k < path.length; k++) {
     through.push(through[k - 1] + blockedAlong(path[k - 1], path[k]));
@@ -276,7 +300,7 @@ export function route(from: Point, to: Point): Point[] {
     let next = i + 1;
     for (let j = path.length - 1; j > i + 1; j--) {
       const limit = through[j] - through[i] + 1e-9;
-      if (blockedAlong(path[i], path[j], limit) <= limit) {
+      if (blockedAlong(path[i], path[j], limit) <= limit && !hitsFurniture(path[i], path[j])) {
         next = j;
         break;
       }

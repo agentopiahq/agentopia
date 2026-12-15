@@ -28,7 +28,22 @@ export interface Worker {
   tools: Record<string, ToolRef>;
   toolCount: number;
   failures: number;
+  /** What it was asked to do, when the call that brought it in said (see `Delegation`). */
+  brief?: string;
 }
+
+/**
+ * A call handing work to a helper (`meta.spawns` on a `tool.start`), not yet
+ * matched to the helper it brings in. The helper's own start says nothing of
+ * what it was asked, so it takes its brief from the oldest one of its type.
+ */
+export interface Delegation {
+  brief: string;
+  type: string;
+}
+
+/** At most this many briefs wait for a helper; a call whose helper never came is forgotten. */
+const MAX_DELEGATIONS = 8;
 
 /**
  * The key a tool call occupies while in flight.
@@ -81,7 +96,16 @@ export interface SessionState {
   startedAt?: number;
   lastEventAt?: number;
   phase: SessionPhase;
+  /**
+   * While compacting, the phase to go back to when it is done. Claude Code
+   * also compacts a conversation between turns, and then says it has finished
+   * only by its summarizer stopping (no `PostCompact`, no `SessionStart` from
+   * "compact"): the session goes back to waiting on you, not to work.
+   */
+  beforeCompact?: SessionPhase;
   workers: Record<string, Worker>;
+  /** Helpers asked for and not yet arrived, oldest first. Absent when none. */
+  delegations?: Delegation[];
   tasks: Task[];
   counters: SessionCounters;
 }
@@ -159,6 +183,40 @@ function patchWorker(
   return { ...workers, [id]: patch(worker) };
 }
 
+/** Note a call that hands work to a helper, with what it asks. */
+function delegated(state: SessionState, event: AgentopiaEvent): Delegation[] | undefined {
+  const type = event.meta?.spawns;
+  const brief = event.tool?.detail?.trim();
+  if (typeof type !== 'string' || !brief) {
+    return state.delegations;
+  }
+  return [...(state.delegations ?? []), { brief, type }].slice(-MAX_DELEGATIONS);
+}
+
+/**
+ * A helper arrives: the oldest call that asked for one of its type is the one
+ * that brought it in, and what that call asked is its brief.
+ */
+function arrived(state: SessionState, event: AgentopiaEvent): SessionState {
+  const workers = withWorker(state, event);
+  const pending = state.delegations ?? [];
+  const i =
+    event.worker === LEAD_WORKER ? -1 : pending.findIndex((d) => d.type === event.workerType);
+  if (i < 0 || workers[event.worker].brief) {
+    return { ...state, workers };
+  }
+  const rest = pending.filter((_, j) => j !== i);
+  const { delegations: _was, ...without } = state;
+  return {
+    ...without,
+    ...(rest.length > 0 ? { delegations: rest } : {}),
+    workers: patchWorker(workers, event.worker, (worker) => ({
+      ...worker,
+      brief: pending[i].brief,
+    })),
+  };
+}
+
 function nameFrom(event: AgentopiaEvent): string | undefined {
   const name = event.meta?.sessionName;
   return typeof name === 'string' && !isPlaceholderName(name) ? name : undefined;
@@ -167,6 +225,12 @@ function nameFrom(event: AgentopiaEvent): string | undefined {
 /** What a session's desk is called: its own name, else its first prompt. */
 export function deskName(state: SessionState): string | undefined {
   return state.name ?? state.prompt;
+}
+
+/** Done compacting: on to `phase`, with nothing left to go back to. */
+function compacted(state: SessionState, phase: SessionPhase): SessionState {
+  const { beforeCompact: _done, ...rest } = state;
+  return { ...rest, phase };
 }
 
 /**
@@ -230,9 +294,14 @@ export function reduce(state: SessionState, event: AgentopiaEvent): SessionState
       };
 
     case 'worker.start':
-      return { ...base, phase: 'working', workers: withWorker(base, event) };
+      return { ...arrived(base, event), phase: 'working' };
 
     case 'worker.stop':
+      // A stop from a worker never seen to start, mid-compaction, is the
+      // summarizer handing back the summary: the compaction is over.
+      if (base.phase === 'compacting' && !base.workers[event.worker]) {
+        return compacted(base, base.beforeCompact ?? 'working');
+      }
       return { ...base, workers: withoutWorker(base, event.worker) };
 
     case 'tool.start': {
@@ -241,8 +310,10 @@ export function reduce(state: SessionState, event: AgentopiaEvent): SessionState
       if (!tool) {
         return { ...base, phase: 'working', workers };
       }
+      const delegations = delegated(base, event);
       return {
         ...base,
+        ...(delegations ? { delegations } : {}),
         phase: 'working',
         workers: patchWorker(workers, event.worker, (worker) => ({
           ...worker,
@@ -293,11 +364,12 @@ export function reduce(state: SessionState, event: AgentopiaEvent): SessionState
       return {
         ...base,
         phase: 'compacting',
+        beforeCompact: base.phase === 'compacting' ? base.beforeCompact : base.phase,
         counters: { ...base.counters, compactions: base.counters.compactions + 1 },
       };
 
     case 'context.compacted':
-      return { ...base, phase: 'working' };
+      return compacted(base, 'working');
 
     case 'task.created': {
       const id = String(event.meta?.taskId ?? event.tool?.detail ?? base.tasks.length);

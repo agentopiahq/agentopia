@@ -158,6 +158,37 @@ describe('reduce', () => {
     }
   );
 
+  it.each<[string, AgentopiaEvent[], SessionPhase]>([
+    [
+      'between turns, back to waiting on you when its summarizer stops',
+      [event('turn.stop'), event('context.compact'), event('worker.stop', { worker: 'sum' })],
+      'waiting_on_user',
+    ],
+    [
+      'mid-turn, back to work when its summarizer stops',
+      [toolEvent('tool.start'), event('context.compact'), event('worker.stop', { worker: 'sum' })],
+      'working',
+    ],
+    [
+      'mid-turn, back to work when it says it is done',
+      [event('turn.stop'), event('context.compact'), event('context.compacted')],
+      'working',
+    ],
+    [
+      'still going when a helper it knows stops',
+      [
+        event('worker.start', { worker: 'a1' }),
+        event('turn.stop'),
+        event('context.compact'),
+        event('worker.stop', { worker: 'a1' }),
+      ],
+      'compacting',
+    ],
+  ])('ends a compaction %s', (_, events, phase) => {
+    const state = reduceAll([event('session.start'), ...events]);
+    expect(state.phase).toBe(phase);
+  });
+
   it('counts turns and compactions across a session', () => {
     const state = reduceAll([
       event('session.start'),

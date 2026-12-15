@@ -1,0 +1,63 @@
+---
+title: The director
+description: How a stream of events becomes an office full of people who never drop a beat.
+---
+
+The director sits between the reduced state and the renderer. Each frame, it takes the
+clock and returns an `OfficeFrame`: every actor's position, state and animation phase, each
+desk's badge, the human, and the pets. It decides _when_ and _where_; it never decides what
+an event looks like.
+
+## Desks and seating
+
+One live session is one desk. The director seats up to eight; a ninth waits for a free
+desk, and a returning session gets its old desk back if it is still free. Subagents stand
+at helper spots around their lead's desk. A session that has been quiet for five minutes
+naps, then walks out.
+
+## Choreography is data
+
+What each event stages comes from a **choreography registry**, one per agent. For every
+event kind there is an `EventChoreography` with three phases:
+
+- **pre**: the transition in (the walk itself is the director's job),
+- **main**: the performance (typing, reading, searching, asking),
+- **post**: anything after (a slump after a failure).
+
+Phases emit stationary _segments_. Walking between spots, routing round the furniture, and
+timing all stay in the director, so a choreography never mentions a position or a pixel. A
+different agent can stage the same event its own way by adding its own registry.
+
+## No beat is ever cut
+
+Real events are bursty: eight tool calls can land in 400 ms. The director never interrupts
+a performance to start the next one. Instead:
+
+- **Coalescing.** A burst of calls at the same spot becomes one longer beat holding every
+  running call.
+- **Loops finish.** Each animation loops on a fixed cycle, and a character only changes
+  state at the end of a loop.
+- **Tempo.** Beats waiting in line speed a character up: its animations, minimum dwell times
+  and walks all play faster, but in full.
+
+| How far behind | What you see                                                   |
+| -------------- | -------------------------------------------------------------- |
+| Caught up      | Full performances at a normal pace, and idle life between them |
+| Over 2 s       | Walks hurry; minimum dwell times never shrink                  |
+| Over 6 s       | Characters sprint between spots                                |
+| Over 8 s       | After the current beat, the queue skips to its newest beat     |
+| Still growing  | The character sweats, and the smile goes                       |
+
+## Idle life
+
+Between jobs, **residents** (characters with no session) top the office up to six people and
+pick from a list of activities: coffee, the sofa, the plants, the window, a nap, a chat. A
+chat plays a short scripted conversation line by line. A new lead takes over a spare
+resident's figure, and a lead whose session ends stays on as one. Idle life is filler: any
+real beat drops it at once.
+
+## Deterministic by design
+
+The director takes an injected `Clock` and `Rng` and never reads the real time or
+`Math.random()`. Feed it the same events and the same seed, and it plays the same office.
+That is what makes replays, golden-frame tests, and the demos on this site reproducible.
