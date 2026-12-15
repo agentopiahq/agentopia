@@ -4,8 +4,7 @@
 //   ["./changelog.mjs", { "repo": "owner/name", "noThanks": ["login"] }]
 // The other options pass through to changelog-github untouched. The version
 // headings' dates are not written here (Changesets writes the heading itself);
-// scripts/changelogs.mjs adds them after `changeset version`, as it moves the
-// CLI's new versions into the docs' changelog page.
+// scripts/changelogs.mjs adds them after `changeset version`.
 import github from '@changesets/changelog-github';
 
 const THANKS = / Thanks ((?:\[@[^\]]+\]\([^)]+\)(?:, )?)+)!/;

@@ -1,7 +1,4 @@
----
-title: Changelog
-description: What changed in each release of the agentopia command, newest first.
----
+Every release of [`agentopiahq`](https://www.npmjs.com/package/agentopiahq), newest first. agentopia updates itself; `agentopia update` updates it now.
 
 ## `0.7.0` - 2026-12-14
 

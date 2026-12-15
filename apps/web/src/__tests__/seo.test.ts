@@ -153,10 +153,12 @@ describe('structuredData', () => {
 describe('content', () => {
   const read = (file: string) => fs.readFileSync(path.join(process.cwd(), file), 'utf8');
 
-  it('heads every version in the docs changelog page as `version` - date, the current one first', () => {
-    // scripts/changelogs.mjs writes them; scripts/release-notes.mjs reads them.
-    const page = read('src/content/docs/changelog.md');
-    const headings = [...page.matchAll(/^## (.*)$/gm)].map(([, text]) => text);
+  it('heads every version in the CLI changelog as `version` - date, the current one first', () => {
+    // scripts/changelogs.mjs dates them; the docs' changelog page includes the file as it is.
+    const changelog = read('../cli/CHANGELOG.md');
+    // No title: the page has its own, and Changesets writes a new version after the first line.
+    expect(changelog.split('\n')[0]).not.toMatch(/^#/);
+    const headings = [...changelog.matchAll(/^## (.*)$/gm)].map(([, text]) => text);
     const { version } = JSON.parse(read('../cli/package.json'));
     expect(headings[0]).toMatch(new RegExp(`^\`${version.replaceAll('.', '\\.')}\` - `));
     headings.forEach((heading) => {
