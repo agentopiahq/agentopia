@@ -1,0 +1,124 @@
+---
+title: Get started
+description: Install Agentopia and watch your first session, step by step.
+---
+
+Agentopia works with [Claude Code](https://claude.com/claude-code), in the terminal or in the
+desktop app. You install one small command, and it sets up everything else.
+
+## What you need
+
+- **Claude Code**, already installed and signed in.
+- **Node.js 20 or later.** To check, open a terminal (on a Mac, the **Terminal** app) and run:
+
+  ```sh
+  node --version
+  ```
+
+  If it prints `v20` or higher, you're set. If it says `command not found` or an older
+  version, install the **LTS** version from [nodejs.org](https://nodejs.org) and open a new
+  terminal window.
+
+## Install
+
+<Steps>
+<Step>
+
+### Install the `agentopia` command
+
+```sh
+npm i -g agentopiahq
+```
+
+This downloads Agentopia from npm and makes the `agentopia` command available everywhere.
+
+</Step>
+<Step>
+
+### Open your office
+
+```sh
+agentopia start
+```
+
+The first time, it asks whether to add the Agentopia plugin to Claude Code. Say **yes**:
+the plugin is what lets the office see your sessions. Then the office opens in your browser,
+at an address like `http://127.0.0.1:7777`.
+
+It keeps running in the background, so you can close the terminal.
+
+</Step>
+<Step>
+
+### Restart Claude Code
+
+Quit and reopen the Claude Code desktop app, and restart any `claude` sessions that were
+already running in a terminal. Claude Code loads plugins when it starts, so only sessions
+started from now on are recorded.
+
+</Step>
+<Step>
+
+### Start a session
+
+Ask Claude Code for anything. In a moment, a lead walks in, sits at a desk, and starts
+typing. Keep the office open in a browser tab and glance over whenever you like.
+
+</Step>
+</Steps>
+
+<Callout title="Just looking?">
+  Run `npx agentopiahq watch` to open the office without installing anything. Your own sessions show
+  up there once the plugin is installed.
+</Callout>
+
+## Everyday use
+
+| You want to…                   | Run                |
+| ------------------------------ | ------------------ |
+| Open the office again          | `agentopia start`  |
+| Find the office's address      | `agentopia status` |
+| Close the office               | `agentopia stop`   |
+| Check that everything is wired | `agentopia doctor` |
+
+Agentopia updates itself. When a new version is ready, open tabs offer a reload.
+
+## If something looks wrong
+
+<Accordions>
+<Accordion title="The office is empty">
+
+Run `agentopia doctor`, which checks the plugin and its hooks. If the plugin is installed,
+restart the Claude Code desktop app and any running `claude` sessions so they load it. A
+session shows up as soon as it starts.
+
+</Accordion>
+<Accordion title="The browser did not open">
+
+Run `agentopia status` and open the address it prints.
+
+</Accordion>
+<Accordion title="npm says permission denied (EACCES)">
+
+Your npm installs global packages into a folder you can't write to. The simplest fix is
+installing Node.js with a version manager such as [nvm](https://github.com/nvm-sh/nvm) or
+[fnm](https://github.com/Schniz/fnm), then running the install again. Avoid `sudo npm`.
+
+</Accordion>
+<Accordion title="Something else">
+
+[Open an issue on GitHub](https://github.com/agentopiahq/agentopia/issues) or write to
+[contact@agentopia.town](mailto:contact@agentopia.town).
+
+</Accordion>
+</Accordions>
+
+## Uninstall
+
+```sh
+agentopia uninstall      # stop recording new sessions
+agentopia stop           # close the office
+npm rm -g agentopiahq    # remove the command
+```
+
+Your recordings stay in `~/.agentopia` until you delete that folder.

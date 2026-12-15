@@ -37,6 +37,12 @@ export interface HeroOptions {
    * and how to get it (the website opens its "get started" card).
    */
   link?: TitleLink;
+  /**
+   * The office as one picture among others on a page (the docs' live demos)
+   * rather than the page itself: the sheet is drawn as a print, and the
+   * corner credits, the export key and the settings key are left out.
+   */
+  embed?: boolean;
 }
 
 export function mountHero(host: HTMLElement, options: HeroOptions = {}): () => void {
@@ -44,8 +50,9 @@ export function mountHero(host: HTMLElement, options: HeroOptions = {}): () => v
   // The script runs on its own timeline; the wall clock still shows the visitor's time.
   // The office is the whole page: paper edge to edge, its title pinned top
   // left, with the page's link under the slogan.
+  const embed = options.embed ?? false;
   const renderer = new CartoonRenderer(systemClock, {
-    page: true,
+    page: !embed,
     link: options.link,
     calendar: systemClock,
   });
@@ -119,13 +126,16 @@ export function mountHero(host: HTMLElement, options: HeroOptions = {}): () => v
     renderer.onPatPet = (id): void => {
       director.pat(id);
     };
+    rafId = requestAnimationFrame(loop);
+    if (embed) {
+      return;
+    }
     // The site's footer lives in the office's corners; its legal pages are on this site.
     unmountCredits = mountCredits(host, { clock: systemClock, site: '' });
     // Above the camera's mice, as in the app: a key that saves a picture of the whole view.
     unmountExport = mountExport(host, renderer, { clock: systemClock });
     // And at the top, the settings key, with the daylight bar.
     unmountSettings = mountSettings(renderer);
-    rafId = requestAnimationFrame(loop);
   });
 
   return (): void => {

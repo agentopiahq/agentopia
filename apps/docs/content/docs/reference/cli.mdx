@@ -1,0 +1,71 @@
+---
+title: Commands
+description: Every agentopia command and option, and where it keeps its files.
+---
+
+## Commands
+
+| Command                      | What it does                                                                                          |
+| ---------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `agentopia start`            | Install the plugin if it is missing (asks first), then serve the office in the background and open it |
+| `agentopia status`           | Say whether the office is running, and at which address                                               |
+| `agentopia stop`             | Stop the office, however it was started                                                               |
+| `agentopia watch`            | Serve the same office in this terminal, for as long as it stays open                                  |
+| `agentopia install`          | Install the agentopia plugin into Claude Code                                                         |
+| `agentopia uninstall`        | Uninstall the plugin; new sessions are no longer recorded                                             |
+| `agentopia claude [args...]` | Run Claude Code with the office recording attached, without installing the plugin                     |
+| `agentopia update`           | Update now instead of waiting; alias `upgrade`                                                        |
+| `agentopia doctor`           | Check the setup: the plugin, its hooks, and the agents on your `PATH`                                 |
+| `agentopia help`             | List the commands                                                                                     |
+| `agentopia --version`        | Print the version                                                                                     |
+
+## Options
+
+| Option          | Commands         | What it does                                                  |
+| --------------- | ---------------- | ------------------------------------------------------------- |
+| `--yes`         | `start`          | Install the plugin without asking                             |
+| `--no-open`     | `start`, `watch` | Serve the office without opening a browser tab                |
+| `--port <port>` | `start`, `watch` | Serve on this port. The default is 7777, or the next free one |
+| `--check`       | `update`         | Say whether there is a new version, without installing it     |
+
+Anything after `agentopia claude` goes straight to Claude Code, so
+`agentopia claude --effort high` works as `claude --effort high` does.
+
+## One office per machine
+
+`start`, `watch` and `agentopia claude` all find an office that is already running and use
+it, rather than opening a second one. Run `agentopia status` to see its address.
+
+## Ways to record
+
+- **The plugin, installed by agentopia** (`agentopia install`, or yes to `agentopia start`):
+  every Claude Code session is recorded, the desktop app's too. Its hooks use the Node that
+  installed it.
+- **The plugin, from its marketplace** (in Claude Code,
+  `/plugin install agentopia --marketplace agentopiahq/agentopia`): the same, kept up to
+  date by Claude Code. Its hooks run `node` from your `PATH`. `agentopia start` sees it and
+  installs nothing more.
+- **No plugin**: only sessions started with `agentopia claude` are recorded.
+
+Keep one of these. Running `agentopia claude` with the plugin installed still records the
+session once.
+
+## Updates
+
+The office checks npm every few hours, downloads a new release into
+`~/.agentopia/versions` (checked against npm's integrity hash), and switches over once no
+session is in the middle of a turn. Open tabs then offer a reload. Set
+`AGENTOPIA_AUTO_UPDATE=0` to turn the automatic download off.
+
+## Files
+
+Everything Agentopia writes stays in `~/.agentopia`. Set `AGENTOPIA_HOME` to use another
+folder.
+
+| Path          | What it holds                                      |
+| ------------- | -------------------------------------------------- |
+| `sessions/`   | One folder per recorded session, with its bus file |
+| `server.json` | The office that is running: its process and port   |
+| `server.log`  | What the background office prints                  |
+| `versions/`   | Releases it has downloaded for itself              |
+| `cache/`      | Model prices and usage tallies, to start fast      |

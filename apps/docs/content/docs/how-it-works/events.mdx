@@ -1,0 +1,68 @@
+---
+title: Hooks, the bus and events
+description: What the plugin records, and how each line becomes a change at a desk.
+---
+
+## Step through a real recording
+
+These are real sessions, recorded once and kept as test fixtures. Each line goes through the
+same adapter and reducer the office uses, right here in your browser. Pick a recording and
+step through it.
+
+<BusPlayground />
+
+## The bus file
+
+Every agent process gets one **bus file**, `~/.agentopia/sessions/<id>/bus.jsonl`. It is
+append-only, one JSON record per line:
+
+- The first line is a header agentopia writes about itself (`"ev":"agentopia.session"`),
+  naming the harness and the working folder. The `agentopia.` prefix is reserved, so it can
+  never collide with a hook's own event name.
+- Every later line is one hook record: the hook's name (`ev`), the session (`sid`), the
+  prompt it belongs to (`pid`), the subagent it fired inside (`aid`), the tool and a short
+  label of its input (`tool`, `detail`), and so on. Free text is clipped, so lines stay small.
+
+Hooks run synchronously, so the order of lines in the file is the order things happened.
+That matters: a tool's end must never land before its start.
+
+## Order, identity and time
+
+Concurrent hooks stamp their own clocks, and a parallel batch of reads routinely produces
+two records in the same millisecond. So three different things answer three different
+questions:
+
+| Question                         | Answered by                             |
+| -------------------------------- | --------------------------------------- |
+| In what order did things happen? | `seq`: the line's position in the file  |
+| Which record is this?            | `rid`: a random id the emitter stamps   |
+| Which end closes which start?    | `tuid`: Claude Code's own `tool_use_id` |
+| How fast should it play?         | `ts`: the wall clock, for pacing only   |
+
+## Events
+
+The adapter maps each record onto a small vocabulary: `session.start`, `turn.user`,
+`tool.start`, `tool.end`, `worker.start`, `worker.stop`, `approval.request`, `turn.stop`,
+and a few more. Tool kinds (`read`, `edit`, `search`, `execute`, `fetch`, `think`, …) come
+from the [Agent Client Protocol](https://agentclientprotocol.com), so a new agent that
+speaks it needs almost no translation.
+
+The field that makes the whole office possible is **`worker`**. Claude Code puts an
+`agent_id` on every hook fired inside a subagent, so each tool call can be put on the right
+character: `lead` for the main agent, the subagent's id for a helper. In the "A helper joins"
+recording above, notice that the lead's own `Agent` call stays on the lead, while the
+helper's `Bash` call is the helper's.
+
+## Two kinds of session
+
+An **agentopia session** is one agent process: one bus file, one desk. A **harness
+session** is Claude Code's conversation. They don't line up one to one: `/clear` starts a
+new conversation in the same process, and `claude -c` continues one conversation in a new
+process. Neither id stands in for the other.
+
+## The reducer
+
+The reducer is a pure function, `(state, event) → state`, with no timing and no animation.
+It must tolerate a dropped or out-of-order event, because hooks can be missed: it degrades
+rather than throws. The desk's badge reads straight from this state, which is why "waiting
+on you" shows the moment it is true, however far behind the animation is.
