@@ -1,15 +1,7 @@
 ---
-title: Hooks, the bus and events
+title: The bus and events
 description: What the plugin records, and how each line becomes a change at a desk.
 ---
-
-## Step through a real recording
-
-These are real sessions, recorded once and kept as test fixtures. Each line goes through the
-same adapter and reducer the office uses, right here in your browser. Pick a recording and
-step through it.
-
-<BusPlayground />
 
 ## The bus file
 
@@ -19,7 +11,7 @@ append-only, one JSON record per line:
 - The first line is a header agentopia writes about itself (`"ev":"agentopia.session"`),
   naming the harness and the working folder. The `agentopia.` prefix is reserved, so it can
   never collide with a hook's own event name.
-- Every later line is one hook record: the hook's name (`ev`), the session (`sid`), the
+- Every later line is one hook record (see [Hooks](/docs/how-it-works/hooks) for which ones): the hook's name (`ev`), the session (`sid`), the
   prompt it belongs to (`pid`), the subagent it fired inside (`aid`), the tool and a short
   label of its input (`tool`, `detail`), and so on. Free text is clipped, so lines stay small.
 
@@ -49,9 +41,8 @@ speaks it needs almost no translation.
 
 The field that makes the whole office possible is **`worker`**. Claude Code puts an
 `agent_id` on every hook fired inside a subagent, so each tool call can be put on the right
-character: `lead` for the main agent, the subagent's id for a helper. In the "A helper joins"
-recording above, notice that the lead's own `Agent` call stays on the lead, while the
-helper's `Bash` call is the helper's.
+character: `lead` for the main agent, the subagent's id for a helper. The lead's own `Agent`
+call, which creates the helper, stays on the lead; the helper's own calls are the helper's.
 
 ## Two kinds of session
 

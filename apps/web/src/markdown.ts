@@ -55,7 +55,7 @@ export function llmsTxt(docsPages: DocsPage[] = []): string {
       ...(docs.length > 0 ? [['## Docs', ...docs].join('\n')] : []),
       [
         '## Source',
-        `- [GitHub repository](${GITHUB_URL}): the code, with its README, ARCHITECTURE.md and ROADMAP.md`,
+        `- [GitHub repository](${GITHUB_URL}): the code, with its README and ARCHITECTURE.md`,
         `- [npm package](${NPM_URL}): \`agentopiahq\`, the \`agentopia\` command (\`npm i -g agentopiahq\`, then \`agentopia start\`)`,
         `- [X](${X_URL}): ${TITLE} on X (@agentopiahq)`,
         `- [LinkedIn](${LINKEDIN_URL}): ${TITLE}'s company page`,

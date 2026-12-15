@@ -18,8 +18,8 @@ desk, and its subagents join it as helpers. Their monitors pile up as the contex
 shows the breakdown. When the agent needs your OK, it walks over and asks. A whiteboard on the wall
 tallies the tokens spent. Everything stays local. Pour a coffee and watch the office work.
 
-See [ARCHITECTURE.md](./ARCHITECTURE.md) for the design and [ROADMAP.md](./ROADMAP.md) for what
-is next.
+See [ARCHITECTURE.md](./ARCHITECTURE.md) for the design and [the roadmap](https://www.agentopia.town/docs/roadmap)
+(`apps/web/src/content/docs/roadmap.md`) for what is next.
 
 ## Install
 

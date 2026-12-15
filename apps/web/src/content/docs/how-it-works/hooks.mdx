@@ -1,0 +1,46 @@
+---
+title: Hooks
+description: The hooks agentopia listens to, for each agent, and what each one shows in the office.
+---
+
+Agents announce what they are doing through **hooks**: small programs the agent runs at set
+moments, such as before a tool call or when a prompt comes in. The agentopia plugin registers
+one hook script for every moment it cares about. Each time one fires, the script appends a
+line to the session's [bus file](/docs/how-it-works/events#the-bus-file), and the office acts it
+out.
+
+Each agent (a **harness**) has its own hooks, so each has its own plugin and its own adapter
+that maps them onto the same [events](/docs/how-it-works/events#events). Claude Code is the only
+one supported so far.
+
+## Claude Code
+
+The plugin in `plugins/claude` registers these hooks. A hook the plugin does not register is
+never recorded.
+
+| Hook                  | Event               | In the office                                                               |
+| --------------------- | ------------------- | --------------------------------------------------------------------------- |
+| `SessionStart`        | `session.start`     | A session begins. It takes a desk at its first real event.                  |
+| `SessionEnd`          | `session.end`       | The session is over, and the lead leaves its desk.                          |
+| `UserPromptSubmit`    | `turn.user`         | You say the prompt, and the lead gets to work.                              |
+| `UserPromptExpansion` | `notify`            | A slash command expands into a prompt.                                      |
+| `Stop`                | `turn.stop`         | The turn is done; the desk is waiting on you.                               |
+| `StopFailure`         | `turn.stop`         | The turn ended on an error, and the lead slumps.                            |
+| `SubagentStart`       | `worker.start`      | A helper walks in and is briefed at the lead's desk.                        |
+| `SubagentStop`        | `worker.stop`       | The helper reports back and leaves.                                         |
+| `PreToolUse`          | `tool.start`        | Work starts: reading, editing, searching or running, by the kind of tool.   |
+| `PostToolUse`         | `tool.end`          | The call finished.                                                          |
+| `PostToolUseFailure`  | `tool.end`          | The call failed.                                                            |
+| `PermissionRequest`   | `approval.request`  | The lead walks over and asks you about the exact call.                      |
+| `PermissionDenied`    | `approval.denied`   | You said no, and the lead walks back.                                       |
+| `PreCompact`          | `context.compact`   | The desk says "compacting" while the conversation is summarized.            |
+| `PostCompact`         | `context.compacted` | The summary is written.                                                     |
+| `TaskCreated`         | `task.created`      | A task is added to the session's list.                                      |
+| `TaskCompleted`       | `task.completed`    | A task on the list is done.                                                 |
+| `Notification`        | `notify`            | Claude Code tells you something, such as that it is waiting for your input. |
+
+Every hook fired inside a subagent carries that subagent's id, which is how each tool call
+lands on the right character: the lead's, or a helper's.
+
+Some subagents never fire `SubagentStart` or `SubagentStop`. For those, the helper's
+`SubagentHandback` tool call, which hands its report back, ends it instead.

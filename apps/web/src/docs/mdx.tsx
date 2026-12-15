@@ -4,7 +4,6 @@ import { Tab, Tabs } from 'fumadocs-ui/components/tabs';
 import defaultMdxComponents from 'fumadocs-ui/mdx';
 import type { MDXComponents } from 'mdx/types';
 
-import BusPlayground from './demos/BusPlayground';
 import OfficeDemo from './demos/OfficeDemo';
 
 export function getMDXComponents(components?: MDXComponents) {
@@ -16,7 +15,6 @@ export function getMDXComponents(components?: MDXComponents) {
     Steps,
     Tab,
     Tabs,
-    BusPlayground,
     OfficeDemo,
     ...components,
   } satisfies MDXComponents;

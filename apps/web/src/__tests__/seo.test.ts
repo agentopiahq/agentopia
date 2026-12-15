@@ -153,6 +153,16 @@ describe('structuredData', () => {
 describe('content', () => {
   const read = (file: string) => fs.readFileSync(path.join(process.cwd(), file), 'utf8');
 
+  it('carries every version of the CLI changelog in the docs changelog page', () => {
+    // scripts/changelogs.mjs writes the page; `yarn version-packages` runs it.
+    const versions = [...read('../cli/CHANGELOG.md').matchAll(/^## (\S+) - (\S+)$/gm)];
+    const page = read('src/content/docs/changelog.md');
+    expect(versions.length).toBeGreaterThan(0);
+    versions.forEach(([, version, date]) => {
+      expect(page).toContain(`## \`${version}\` - ${date}\n`);
+    });
+  });
+
   /** A docs page's MDX. */
   const readDocs = (page: string) => read(`src/content/docs/${page}.mdx`);
 
