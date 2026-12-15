@@ -1,6 +1,6 @@
 # agentopiahq
 
-## 0.7.0 - 2026-12-14
+## `0.7.0` - 2026-12-14
 
 ### Minor Changes
 
@@ -12,7 +12,7 @@
 
 - [#131](https://github.com/agentopiahq/agentopia/pull/131) [`b5953c7`](https://github.com/agentopiahq/agentopia/commit/b5953c7a0c17bcdf2bc99ed67e035382a3ce1528) - A session whose turn has ended while its subagents work on in the background no longer looks finished. Its helpers keep working at the desk instead of falling asleep, and its lead stays at the desk, dozing in its chair once things go quiet, instead of wandering off, until the last helper reports back.
 
-## 0.6.0 - 2026-12-05
+## `0.6.0` - 2026-12-05
 
 ### Minor Changes
 
@@ -28,7 +28,7 @@
 
 - [#109](https://github.com/agentopiahq/agentopia/pull/109) [`3602890`](https://github.com/agentopiahq/agentopia/commit/3602890f0e4c89181acdc956175ef8dfb384513b) - The human's speech bubble shows what a prompt says instead of the markup an app wrapped it in, such as a project's message envelope, a coordinator's note, a background task's notice or a system reminder. Messages with no one's words in them, like a CI update or a subagent's report, are named instead.
 
-## 0.5.0 - 2026-12-02
+## `0.5.0` - 2026-12-02
 
 ### Minor Changes
 
@@ -48,7 +48,7 @@
 
 - [#112](https://github.com/agentopiahq/agentopia/pull/112) [`3845753`](https://github.com/agentopiahq/agentopia/commit/38457534e0544ea65290952f897d6918232a5e20) - Helpers now leave the office when their subagent finishes, even when the agent never says goodbye. Some subagents (the web fetcher, for one) fire no stop hook, so their helper used to stay at the desk for the rest of the session; agentopia now takes the subagent handing its report back as the end of its work.
 
-## 0.4.0 - 2026-11-19
+## `0.4.0` - 2026-11-19
 
 ### Minor Changes
 
@@ -62,13 +62,13 @@
 
 - [#95](https://github.com/agentopiahq/agentopia/pull/95) [`7bfc077`](https://github.com/agentopiahq/agentopia/commit/7bfc077912ee61315012d197d792d16c50e6b27e) - The READMEs now lead Usage with `agentopia start`, and the `@agentopia/cli` README, which had fallen behind, matches the `agentopiahq` one again. The slogan at the top keeps its two lines on npm.
 
-## 0.3.0 - 2026-11-19
+## `0.3.0` - 2026-11-19
 
 ### Minor Changes
 
 - [#91](https://github.com/agentopiahq/agentopia/pull/91) [`1796255`](https://github.com/agentopiahq/agentopia/commit/17962551ce9a6adf0de6e7ffb0c97304a6a8af8c) - `agentopia start` is the one command to get going. It offers to install the agentopia plugin into Claude Code if it isn't there yet (`--yes` installs without asking), then serves the office in the background, so it stays open after you close the terminal. `agentopia status` says whether it is running and where, and `agentopia stop` stops it. There is one office at a time: `agentopia watch` and `agentopia claude` open the one already running instead of starting another, and a newer agentopia replaces an older one's office. The office also keeps serving the viewer it started with when agentopia is upgraded underneath it.
 
-## 0.2.0 - 2026-11-19
+## `0.2.0` - 2026-11-19
 
 ### Minor Changes
 
@@ -86,7 +86,7 @@
 
 - [#79](https://github.com/agentopiahq/agentopia/pull/79) [`41d133c`](https://github.com/agentopiahq/agentopia/commit/41d133cffe9ee77403899935eafb05fa62a202d9) - Turning the office now spins it about whatever is in the middle of the view, so a view zoomed in on one corner stays on that corner as it turns.
 
-## 0.1.0 - 2026-11-18
+## `0.1.0` - 2026-11-18
 
 First npm release: watch your coding agents working in a relaxing office.
 

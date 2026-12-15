@@ -22,7 +22,7 @@ Ordinary pushes to `main` never open a release pull request, and a push that edi
 The changelog is written by `.changeset/changelog.mjs`, which is
 `@changesets/changelog-github` except that it never thanks the logins in `noThanks`
 (`config.json`; the maintainers), only outside contributors. `yarn version-packages`
-then dates each new version's heading (`## 0.2.0 - 2026-11-18`) with
+then dates each new version's heading (``## `0.2.0` - 2026-11-18``) with
 `scripts/changelogs.mjs`, in the Release workflow's `TZ` (Pacific), so the date is
 the day the version pull request was last refreshed.
 The Changesets action can only find an undated heading, so the workflow creates the GitHub

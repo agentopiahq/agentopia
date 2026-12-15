@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Release notes from the dated changelogs. The Changesets action finds a
 // version's entry by a heading that is exactly `## 0.2.0`, so with our dated
-// headings (`## 0.2.0 - 2026-11-18`, scripts/changelogs.mjs) it would put
+// headings (``## `0.2.0` - 2026-11-18``, scripts/changelogs.mjs) it would put
 // the whole changelog in the GitHub release and the version pull request. The
 // Release workflow turns its own releases off and uses this instead:
 //
@@ -17,7 +17,7 @@ import { fileURLToPath } from 'node:url';
 import { REPO, workspaces } from './changelogs.mjs';
 
 /** The body of `version`'s entry: everything under its `## version` or
- * `## version - date` heading, up to the next heading as deep. Headings inside
+ * `## version - date` heading (the version may be in backticks), up to the next heading as deep. Headings inside
  * code blocks don't count. Undefined when there is no such entry. */
 export function changelogEntry(changelog, version) {
   const lines = changelog.split('\n');
@@ -42,7 +42,7 @@ export function changelogEntry(changelog, version) {
       continue;
     }
     if (start === undefined) {
-      const text = heading[2];
+      const text = heading[2].replace(/^`([^`]+)`/, '$1');
       if (text === version || text.startsWith(`${version} - `)) {
         start = i + 1;
         depth = heading[1].length;

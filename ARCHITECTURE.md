@@ -14,8 +14,8 @@ success criterion is that you leave it open because it is pleasant, and that you
 it and smile.
 
 This document is the design: the decisions, the architecture and why it is shaped this way.
-Some of what it describes is still to be built; `ROADMAP.md` tracks what is done and what
-is next.
+Some of what it describes is still to be built; the roadmap (`apps/web/src/content/docs/roadmap.md`, at
+agentopia.town/docs/roadmap) tracks what is done and what is next.
 
 Domain: `agentopia.town`. Command: `agentopia`. npm package: `agentopiahq` (the bare
 `agentopia` name is taken by an unrelated package; the installed binary is still

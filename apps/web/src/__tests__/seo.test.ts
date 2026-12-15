@@ -1,7 +1,6 @@
 import fs from 'fs';
 import path from 'path';
 
-import sitemap from '@/app/sitemap';
 import { ABOUT, FULL_WEBSITE_URL, INSTALL_STEPS, TITLE } from '@/constants';
 import { absolutizeLinks, llmsFullTxt, llmsTxt } from '@/markdown';
 import { config as proxyConfig } from '@/proxy';
@@ -15,6 +14,7 @@ import {
   markdownPath,
   pageMetadata,
   robotsTxt,
+  sitemapEntries,
   structuredData,
 } from '@/seo';
 
@@ -49,11 +49,16 @@ describe('PAGES', () => {
   );
 });
 
-describe('sitemap', () => {
+describe('sitemapEntries', () => {
   it('lists every page on the canonical host with its last change', () => {
-    expect(sitemap().map(({ url, lastModified }) => [url, lastModified])).toEqual(
+    expect(sitemapEntries().map(({ url, lastModified }) => [url, lastModified])).toEqual(
       ROUTES.map((route) => [absoluteUrl(route), PAGES[route].modified])
     );
+  });
+
+  it('lists the docs pages after them', () => {
+    const urls = sitemapEntries([{ url: '/docs' }, { url: '/docs/tour' }]).map(({ url }) => url);
+    expect(urls.slice(-2)).toEqual([`${FULL_WEBSITE_URL}/docs`, `${FULL_WEBSITE_URL}/docs/tour`]);
   });
 });
 
@@ -148,11 +153,27 @@ describe('structuredData', () => {
 describe('content', () => {
   const read = (file: string) => fs.readFileSync(path.join(process.cwd(), file), 'utf8');
 
+  it('heads every version in the CLI changelog as `version` - date, the current one first', () => {
+    // scripts/changelogs.mjs dates them; the docs' changelog page includes the file as it is.
+    const changelog = read('../cli/CHANGELOG.md');
+    // Changesets writes a new version after the first line, the title.
+    expect(changelog.split('\n')[0]).toMatch(/^# /);
+    const headings = [...changelog.matchAll(/^## (.*)$/gm)].map(([, text]) => text);
+    const { version } = JSON.parse(read('../cli/package.json'));
+    expect(headings[0]).toMatch(new RegExp(`^\`${version.replaceAll('.', '\\.')}\` - `));
+    headings.forEach((heading) => {
+      expect(heading).toMatch(/^`\d+\.\d+\.\d+(-[\w.]+)?` - \d{4}-\d{2}-\d{2}$/);
+    });
+  });
+
+  /** A docs page's MDX. */
+  const readDocs = (page: string) => read(`src/content/docs/${page}.mdx`);
+
   it.each(ABOUT.map((paragraph, i) => [i + 1, paragraph]))(
     'says paragraph %i of ABOUT on the home, about and docs pages',
     (_, paragraph) => {
       expect(read(PAGES['/'].markdown)).toContain(paragraph);
-      expect(read(PAGES['/docs'].markdown)).toContain(paragraph);
+      expect(readDocs('index')).toContain(paragraph);
     }
   );
 
@@ -173,11 +194,11 @@ describe('content', () => {
     'shows `%s` on the home page and in the docs',
     (command) => {
       expect(read(PAGES['/'].markdown)).toContain(command);
-      expect(read(PAGES['/docs'].markdown)).toContain(command);
+      expect(readDocs('get-started')).toContain(command);
     }
   );
 
-  it('negotiates markdown for every page', () => {
-    expect(proxyConfig.matcher).toEqual(ROUTES);
+  it('negotiates markdown for every page and the docs', () => {
+    expect(proxyConfig.matcher).toEqual([...ROUTES, '/docs', '/docs/:path*']);
   });
 });
