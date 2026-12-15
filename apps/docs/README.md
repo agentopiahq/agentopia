@@ -1,6 +1,7 @@
 # @agentopia/docs
 
-The documentation site, built with [Fumadocs](https://fumadocs.dev) on Next.js.
+The documentation site at [docs.agentopia.town](https://docs.agentopia.town), built with
+[Fumadocs](https://fumadocs.dev) on Next.js. Pages are served from the root (`/get-started`).
 
 ```sh
 yarn --cwd apps/docs dev     # http://localhost:3002

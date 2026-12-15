@@ -1,5 +1,8 @@
 export const appName = 'Agentopia';
-export const docsRoute = '/docs';
+export const docsRoute = '/';
+
+/** Where the docs are served. */
+export const DOCS_URL = 'https://docs.agentopia.town';
 
 /** The repository the "edit on GitHub" links point at. */
 export const gitConfig = {
