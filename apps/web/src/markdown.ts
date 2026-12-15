@@ -26,10 +26,11 @@ export async function pageMarkdown(route: Route): Promise<string> {
   return absolutizeLinks(await getFileContent(PAGES[route].markdown));
 }
 
-/** A docs page's markdown twin: its title, where it lives, and its text with links made absolute. */
+/** A docs page's markdown twin: its title, its description if it has one, and its text with links made absolute. */
 export async function docsPageMarkdown(page: DocsPage): Promise<string> {
   const body = absolutizeLinks(await page.data.getText('processed'));
-  return `# ${page.data.title}\n\n> ${page.data.description}\n\n${body.trim()}\n`;
+  const description = page.data.description ? `> ${page.data.description}\n\n` : '';
+  return `# ${page.data.title}\n\n${description}${body.trim()}\n`;
 }
 
 /**
@@ -43,7 +44,7 @@ export function llmsTxt(docsPages: DocsPage[] = []): string {
   );
   const docs = docsPages.map(
     (page) =>
-      `- [${page.data.title}](${absoluteUrl(markdownPath(page.url))}): ${page.data.description}`
+      `- [${page.data.title}](${absoluteUrl(markdownPath(page.url))})${page.data.description ? `: ${page.data.description}` : ''}`
   );
   return (
     [

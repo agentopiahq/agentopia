@@ -1,11 +1,9 @@
 ---
 title: Roadmap
-description: What is built and what is next.
 ---
 
-What is built and what is next. The design behind it is in
-[ARCHITECTURE.md](https://github.com/agentopiahq/agentopia/blob/main/ARCHITECTURE.md). Tick an
-item in the pull request that finishes it.
+The design behind it is in
+[ARCHITECTURE.md](https://github.com/agentopiahq/agentopia/blob/main/ARCHITECTURE.md).
 
 ## Phase 0 — skeleton
 

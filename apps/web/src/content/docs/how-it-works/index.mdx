@@ -5,7 +5,7 @@ description: From a hook firing to a character walking, in five stages.
 
 Agentopia never talks to your agent directly. Claude Code runs a tiny hook at each step of
 its work, the hook writes one line to a file, and the office reads that file and acts it
-out. That one decision, a file in the middle, shapes everything else.
+out.
 
 ```text
   agent process                       agentopia office (long-lived)
@@ -71,10 +71,3 @@ The server listens only on `127.0.0.1`. Recordings stay in `~/.agentopia`. The u
 whiteboard and each desk's context are read from Claude Code's own transcripts on your
 machine, not from the hooks, since no hook carries a token count. The only things fetched
 from the internet are model prices (at most daily) and update checks.
-
-## Read on
-
-- [Hooks](/docs/how-it-works/hooks) lists the hooks agentopia listens to, for each agent.
-- [The bus and events](/docs/how-it-works/events) explains what is recorded and how each line
-  becomes a change at a desk.
-- [The director](/docs/how-it-works/director) explains how events become a performance.
