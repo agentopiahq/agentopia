@@ -13,6 +13,11 @@ module.exports = [
     },
   },
   {
+    // TypeScript checks names itself, including Next's global PageProps and LayoutProps.
+    files: ['**/*.ts', '**/*.tsx'],
+    rules: { 'no-undef': 'off' },
+  },
+  {
     ignores: ['.source/**', '*.config.js', '*.config.cjs', '*.config.mjs'],
   },
 ];

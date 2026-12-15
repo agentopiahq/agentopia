@@ -71,7 +71,7 @@ function Desk({ step }: { step: PlaybackStep }) {
                     : `Helper${worker.type ? ` (${worker.type})` : ''}`}
                 </span>
                 <span className="text-fd-muted-foreground">
-                  {worker.toolCount} calls{worker.failures ? `, ${worker.failures} failed` : ''}
+                  {worker.toolCount} done{worker.failures ? `, ${worker.failures} failed` : ''}
                 </span>
               </div>
               {worker.running.length > 0 ? (
@@ -88,7 +88,7 @@ function Desk({ step }: { step: PlaybackStep }) {
         </ul>
       )}
       <p className="text-fd-muted-foreground">
-        {desk.turns} prompts · {desk.approvals} asks · {desk.failures} failures
+        {desk.turns} turns finished · {desk.approvals} asks · {desk.failures} failures
       </p>
     </div>
   );
@@ -102,18 +102,16 @@ export default function BusPlaygroundClient({ recordings }: { recordings: Record
   const steps = useMemo(() => playBus(recordings[picked].text), [recordings, picked]);
   const last = steps.length - 1;
   const step = steps[Math.min(at, last)];
+  // Playing stops on the last line, however it got there.
+  const running = playing && at < last;
 
   useEffect(() => {
-    if (!playing) {
-      return;
-    }
-    if (at >= last) {
-      setPlaying(false);
+    if (!running) {
       return;
     }
     const timer = setTimeout(() => setAt((i) => i + 1), PLAY_STEP_MS);
     return () => clearTimeout(timer);
-  }, [playing, at, last]);
+  }, [running, at]);
 
   const pick = (index: number) => {
     setPicked(index);
@@ -154,10 +152,10 @@ export default function BusPlaygroundClient({ recordings }: { recordings: Record
             if (at >= last) {
               setAt(0);
             }
-            setPlaying((p) => !p);
+            setPlaying(!running);
           }}
         >
-          {playing ? 'Pause' : at >= last ? 'Replay' : 'Play'}
+          {running ? 'Pause' : at >= last ? 'Replay' : 'Play'}
         </button>
         <button className={button} onClick={() => setAt((i) => i + 1)} disabled={at >= last}>
           Next →
@@ -179,7 +177,7 @@ export default function BusPlaygroundClient({ recordings }: { recordings: Record
                     ? 'bg-red-400/70'
                     : index < at
                       ? 'bg-fd-primary/35'
-                      : 'bg-fd-muted'
+                      : 'bg-fd-muted-foreground/20'
               }`}
             />
           ))}

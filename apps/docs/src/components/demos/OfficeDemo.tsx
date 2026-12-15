@@ -15,7 +15,24 @@ interface OfficeDemoProps {
  * It draws to a canvas and reads the window, so it loads only in the browser.
  */
 export default function OfficeDemo({ height = 460, seed }: OfficeDemoProps) {
+  const frame = useRef<HTMLDivElement>(null);
   const host = useRef<HTMLDivElement>(null);
+
+  // On a page that scrolls, a plain wheel turn scrolls the page rather than
+  // zooming the office: only a pinch (a wheel with Ctrl) reaches the office.
+  useEffect(() => {
+    const el = frame.current;
+    if (!el) {
+      return;
+    }
+    const scrollPage = (e: WheelEvent) => {
+      if (!e.ctrlKey) {
+        e.stopPropagation();
+      }
+    };
+    el.addEventListener('wheel', scrollPage, { capture: true });
+    return () => el.removeEventListener('wheel', scrollPage, { capture: true });
+  }, []);
 
   useEffect(() => {
     let dispose: (() => void) | null = null;
@@ -33,15 +50,18 @@ export default function OfficeDemo({ height = 460, seed }: OfficeDemoProps) {
 
   return (
     <figure className="not-prose my-6">
-      <div
-        ref={host}
-        role="region"
-        aria-label="The Agentopia office, playing demo sessions"
-        className="relative w-full overflow-hidden rounded-xl border bg-[#e3dac6]"
-        style={{ height }}
-      />
+      <div ref={frame}>
+        <div
+          ref={host}
+          role="region"
+          aria-label="The Agentopia office, playing demo sessions"
+          className="relative w-full overflow-hidden rounded-xl border bg-[#e3dac6]"
+          style={{ height }}
+        />
+      </div>
       <figcaption className="mt-2 text-center text-sm text-fd-muted-foreground">
-        A live demo with made-up sessions. Drag to look around, scroll to zoom, and click things.
+        A live demo with made-up sessions. Drag to look around, pinch or Ctrl-scroll to zoom, and
+        click things.
       </figcaption>
     </figure>
   );
