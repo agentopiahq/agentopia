@@ -359,7 +359,7 @@ const ANY_FACINGS: Array<[Point, number]> = [
  * in tiles along the floor's diagonal: a hand's reach, the dog's a little
  * more, being the bigger.
  */
-export const PAT_GAP: Record<PetKind, number> = { cat: 0.66, dog: 0.78 };
+export const PAT_GAP: Record<PetKind, number> = { cat: 0.8, dog: 0.94 };
 /** The furthest an avatar goes out of its way to play with a pet, in tiles. */
 export const PET_PLAY_REACH = 8;
 

@@ -492,7 +492,7 @@ describe('avatars with the pets', () => {
         if (!act?.faceTo || (act.act !== 'pat' && act.act !== 'play')) {
           continue;
         }
-        const pet = frame.pets.find((p) => p.pos.x === act.faceTo?.x && p.pos.y === act.faceTo?.y);
+        const pet = frame.pets.find((p) => p.id === act.pet);
         if (pet) {
           out.push({ frame, actor, pet });
         }
@@ -524,6 +524,13 @@ describe('avatars with the pets', () => {
       expect(m.actor.activity?.prop).toBe(m.pet.kind === 'cat' ? 'wand' : 'ball');
     }
     expect(games.some((m) => ['play', 'bat', 'bounce'].includes(m.pet.act))).toBe(true);
+    // Pouncing, it is in front of them, the way they face: in view, never behind their back.
+    for (const m of games.filter((g) => g.pet.act !== 'trot' && g.pet.mood === undefined)) {
+      const to = m.actor.activity?.faceTo ?? m.pet.pos;
+      const ahead = { x: to.x - m.actor.pos.x, y: to.y - m.actor.pos.y };
+      const pet = { x: m.pet.pos.x - m.actor.pos.x, y: m.pet.pos.y - m.actor.pos.y };
+      expect(ahead.x * pet.x + ahead.y * pet.y).toBeGreaterThan(0);
+    }
   });
 
   it('has a pet wait where it is while someone comes over to play', () => {

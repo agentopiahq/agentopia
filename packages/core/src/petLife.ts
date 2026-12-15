@@ -76,11 +76,15 @@ export interface PetCompany {
   act: 'pat' | 'play';
   /** Arrived beside the pet: holding the step, not walking to it. */
   there: boolean;
+  /** What the avatar faces: in a game the pet keeps to that side of them, in view. */
+  toward: Point;
 }
 
 /** In a game, how near and how far round the avatar a pet dashes, in tiles. */
 const ROMP_NEAR = 0.75;
 const ROMP_FAR = 1.45;
+/** How wide a fan in front of them it dashes about in, radians. */
+const ROMP_FAN = 1.8;
 /** The pounces a pet makes in a game, between dashes. */
 const PLAY_ACTS: Record<PetKind, readonly PetView['act'][]> = {
   cat: ['bat', 'play', 'bat', 'play', 'sit'],
@@ -256,9 +260,10 @@ export class PetLife {
   /**
    * Pet one: it stops and reacts, picked at random (weighted, never the same
    * way twice running). Not in mid-air, nor while it is still reacting to the
-   * last pat. Returns how it took it, or null if it didn't.
+   * last pat. Patted by an avatar standing at `by`, it turns its side to them,
+   * to have its back stroked. Returns how it took it, or null if it didn't.
    */
-  pat(id: string, now: number): PetReaction | null {
+  pat(id: string, now: number, by?: Point): PetReaction | null {
     const pet = this.pets.find((p) => p.id === id);
     if (!pet || pet.jump || pet.petted) {
       return null;
@@ -278,6 +283,9 @@ export class PetLife {
         reaction = r;
         break;
       }
+    }
+    if (by) {
+      pet.dir = unit(pet.pos.x - by.x, pet.pos.y - by.y, pet.dir);
     }
     pet.petted = { reaction, at: now, before: pet.act };
     pet.lastReaction = reaction;
@@ -588,7 +596,7 @@ export class PetLife {
     }
     co.played = true;
     if (!co.romp) {
-      co.romp = this.rompSpot(pet, c.pos);
+      co.romp = this.rompSpot(pet, c.pos, c.toward);
       co.until = 0;
     }
     pet.target = co.romp;
@@ -608,10 +616,11 @@ export class PetLife {
     }
   }
 
-  /** Somewhere on clear floor round an avatar, to dash to in a game. */
-  private rompSpot(pet: PetBody, around: Point): Point {
+  /** Somewhere on clear floor in front of an avatar, the way it faces, to dash to in a game. */
+  private rompSpot(pet: PetBody, around: Point, toward: Point): Point {
+    const ahead = Math.atan2(toward.y - around.y, toward.x - around.x);
     for (let tries = 0; tries < 12; tries++) {
-      const a = this.rng() * Math.PI * 2;
+      const a = ahead + (this.rng() - 0.5) * ROMP_FAN;
       const r = ROMP_NEAR + this.rng() * (ROMP_FAR - ROMP_NEAR);
       const p = {
         x: Math.round((around.x + Math.cos(a) * r) * 100) / 100,

@@ -1934,6 +1934,7 @@ export class Director {
         pos: { ...body.pos },
         act: step.act,
         there: body.mind?.heldSince !== null,
+        toward: { ...(step.faceTo ?? body.pos) },
       });
     }
     return out;
@@ -2026,22 +2027,28 @@ export class Director {
 
   /**
    * A step with a pet keeps beside it: where to stand is worked out again
-   * whenever the pet has moved off, and the avatar faces it. False when the
-   * pet is nowhere to be found.
+   * whenever the pet has moved off, and the avatar faces it, until it gets
+   * there; in a game it keeps facing that way while the pet dashes about in
+   * front of it. False when the pet is nowhere to be found.
    */
-  private keepBesidePet(body: Body, step: IdleStep): boolean {
+  private keepBesidePet(body: Body, mind: IdleMind, step: IdleStep): boolean {
     const pet = this.petViews.find((p) => p.id === step.pet);
     if (!pet) {
       return false;
     }
+    // Changed in place: the steps after this one with the pet (the game
+    // after the pat) share the spot, and where it faces.
     const at = this.petAnchors.get(step);
     if (!at || (dist(at, pet.pos) > 0.3 && dist(body.pos, step.spot) > 0.05)) {
-      if (at) {
-        step.spot = besidePet(pet.pos, pet.kind, body.pos) ?? step.spot;
+      const beside = at ? besidePet(pet.pos, pet.kind, body.pos) : null;
+      if (beside) {
+        Object.assign(step.spot, beside);
       }
       this.petAnchors.set(step, { ...pet.pos });
     }
-    step.faceTo = { ...pet.pos };
+    if (mind.heldSince === null) {
+      step.faceTo = Object.assign(step.faceTo ?? {}, pet.pos);
+    }
     return true;
   }
 
@@ -2049,8 +2056,11 @@ export class Director {
    * Arrived beside a pet to pat it: the pet takes it as it will, and the pat
    * lasts as long as its reaction. A grumpy one wants no game after.
    */
-  private patPet(mind: IdleMind, step: IdleStep): void {
-    const reaction = step.pet === undefined ? null : this.pat(step.pet);
+  private patPet(body: Body, mind: IdleMind, step: IdleStep): void {
+    const reaction =
+      step.pet === undefined
+        ? null
+        : (this.petLife?.pat(step.pet, this.clock.now(), body.pos) ?? null);
     if (!reaction) {
       // It can't be patted now (mid-jump, say): leave it be.
       step.ms = 0;
@@ -2396,7 +2406,7 @@ export class Director {
       this.choose(body, now);
     }
     const step = mind.steps[mind.index];
-    if (step?.pet !== undefined && !this.keepBesidePet(body, step)) {
+    if (step?.pet !== undefined && !this.keepBesidePet(body, mind, step)) {
       // The pet has gone (there are none now): on with the rest.
       mind.steps = mind.steps.filter((s) => s.pet !== step.pet);
       mind.heldSince = null;
@@ -2431,7 +2441,7 @@ export class Director {
       }
       mind.pair?.arrived.add(body.avatar);
       if (step.act === 'pat') {
-        this.patPet(mind, step);
+        this.patPet(body, mind, step);
       }
     }
     let done: boolean;
