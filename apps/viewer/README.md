@@ -423,12 +423,13 @@ states, then looping just that slice.
   and **States**: every object a click changes, in each state a click leaves it in.
 - `room.stories.ts` — **Office/Room**: the sheet with all its furniture and nobody in it,
   for judging the composition without a crowd in the way.
-- `interactions.stories.ts` — **Interactions**: a grid per pair (agent and pet, agent and
-  human, agent and agent, human and pet), each cell a small window on the real
+- `interactions/` — **Interactions**: a group per pair (agent and pet, agent and human,
+  agent and agent, human and pet), a story per moment, each a small window on the real
   floor up close on two figures together. Most of these come out of idle life by chance, so
-  `lib/moments.ts` finds each one: it runs a seeded director headlessly until the cell's
+  `lib/moments.ts` finds each one: it runs a seeded director headlessly until the moment's
   `find` sees the meeting in a frame, then loops from a little before it to a little after.
-  A new interaction gets a cell there.
+  That search is why each moment is its own story: many at once load too slowly for the
+  capture. A new interaction gets a moment in `lib/interactions.ts` and a story in its group.
 
 State-only events (`task.*`, `notify`, `approval.denied`, `context.compacted`) render
 the full scene with a note saying no animation is staged — they are in the library on
