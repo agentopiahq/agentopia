@@ -1,0 +1,265 @@
+import {
+  Actor,
+  OBSTACLES,
+  OFFICE_IDLE_LIFE,
+  OfficeFrame,
+  PetView,
+  Point,
+  choreographyFor,
+} from '@agentopia/core';
+
+import { Moment, mountMoments } from './lib/moments';
+import {
+  approvalDeniedScenario,
+  approvalRequestScenario,
+  briefScenario,
+  turnUserScenario,
+  workerStopScenario,
+} from './lib/scenarios';
+
+/**
+ * Interactions: everything two figures in the office do together, one grid
+ * per pair. An agent (a lead, a helper or a resident) with the cat and the
+ * dog; a lead with you, the human; agents with each other; and you with the
+ * pets. Each cell is the real floor, found and framed up close (see
+ * `lib/moments.ts`), so the grid is the checklist for how every meeting looks.
+ */
+
+const registry = choreographyFor('claude');
+
+const CAT = 'pet/cat';
+const DOG = 'pet/dog';
+/** Enough seeds that any moment idle life gets up to turns up in one of them. */
+const SEEDS = [7, 11, 3, 19, 23, 5];
+
+const dist = (a: Point, b: Point): number => Math.hypot(a.x - b.x, a.y - b.y);
+const mid = (a: Point, b: Point): Point => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
+const petIn = (frame: OfficeFrame, id: string): PetView | undefined =>
+  frame.pets.find((p) => p.id === id);
+
+/**
+ * Nothing in front of the spot to hide a pet there: no furniture just
+ * nearer the viewer (toward +x and +y), where a desk or a board would be
+ * drawn over it.
+ */
+function inView(p: Point): boolean {
+  return !OBSTACLES.some(
+    (r) => r.x1 > p.x - 0.3 && r.x0 < p.x + 1.6 && r.y1 > p.y - 0.3 && r.y0 < p.y + 1.6
+  );
+}
+
+/** Someone idle at a pet, on `act`, from `activity`, once they are there. */
+function withPet(activity: string, act: 'pat' | 'play', pet: string): Moment['find'] {
+  return (frame) => {
+    const who = frame.actors.find(
+      (a) =>
+        a.activity?.id === activity &&
+        a.activity.act === act &&
+        a.activity.pet === pet &&
+        a.state === 'idle'
+    );
+    const it = who && petIn(frame, pet);
+    return who && it ? mid(who.pos, it.pos) : null;
+  };
+}
+
+/** A pet come over to someone (`visit`), sat or begging beside them. */
+function visiting(pet: string): Moment['find'] {
+  return (frame) => {
+    const it = petIn(frame, pet);
+    if (it?.activity !== 'visit' || (it.act !== 'sit' && it.act !== 'beg') || !inView(it.pos)) {
+      return null;
+    }
+    // Someone on their feet, in view, rather than sat behind a desk.
+    const who = frame.actors.find(
+      (a) => dist(a.pos, it.pos) < 1.1 && a.activity !== undefined && a.activity.seated !== true
+    );
+    return who ? mid(who.pos, it.pos) : null;
+  };
+}
+
+/** A pet reacting to a pat. */
+function reacting(pet: string): Moment['find'] {
+  return (frame) => {
+    const it = petIn(frame, pet);
+    return it?.mood ? it.pos : null;
+  };
+}
+
+/** Click on the pet once it is free to be petted, some time in. */
+function clickOn(pet: string): Moment['poke'] {
+  return () => {
+    let done = false;
+    return (director, t, last) => {
+      // Out on the floor in plain view, where the click would find it, not
+      // up on a perch or behind the furniture.
+      const it = last && petIn(last, pet);
+      if (!done && t >= 12_000 && it && it.z < 0.01 && inView(it.pos)) {
+        done = director.pat(pet) !== null;
+      }
+    };
+  };
+}
+
+/** The lead and you, while you answer its ask: a yes (a nod, a thumbs up, a word) or a no. */
+function answering(yes: boolean): Moment['find'] {
+  return (frame) => {
+    const lead = frame.actors.find((a) => a.role === 'lead');
+    const { gesture, bubble, pos } = frame.human;
+    const answered = yes
+      ? (gesture !== undefined && gesture !== 'shake') || bubble
+      : gesture === 'shake';
+    return lead && answered && dist(lead.pos, pos) < 2.5 ? mid(lead.pos, pos) : null;
+  };
+}
+
+/** Two figures on `state`, in the same conversation. */
+function together(match: (a: Actor) => boolean, other: (a: Actor) => boolean): Moment['find'] {
+  return (frame) => {
+    const one = frame.actors.find(match);
+    const two = one && frame.actors.find((a) => a !== one && other(a));
+    return one && two && dist(one.pos, two.pos) < 2.5 ? mid(one.pos, two.pos) : null;
+  };
+}
+
+const AGENT_AND_PET: Moment[] = [
+  {
+    label: 'pats the cat in passing',
+    idleLife: OFFICE_IDLE_LIFE,
+    seeds: SEEDS,
+    find: withPet('pet-pat', 'pat', CAT),
+  },
+  {
+    label: 'pats the dog in passing',
+    idleLife: OFFICE_IDLE_LIFE,
+    seeds: SEEDS,
+    find: withPet('pet-pat', 'pat', DOG),
+  },
+  {
+    label: 'plays with the cat',
+    idleLife: OFFICE_IDLE_LIFE,
+    seeds: SEEDS,
+    find: withPet('pet-play', 'play', CAT),
+    before: 6000,
+    after: 5000,
+  },
+  {
+    label: 'plays ball with the dog',
+    idleLife: OFFICE_IDLE_LIFE,
+    seeds: SEEDS,
+    find: withPet('pet-play', 'play', DOG),
+    before: 6000,
+    after: 5000,
+  },
+  {
+    label: 'the cat comes to sit by them',
+    idleLife: OFFICE_IDLE_LIFE,
+    seeds: SEEDS,
+    find: visiting(CAT),
+  },
+  {
+    label: 'the dog comes to say hello',
+    idleLife: OFFICE_IDLE_LIFE,
+    seeds: SEEDS,
+    find: visiting(DOG),
+  },
+];
+
+const AGENT_AND_HUMAN: Moment[] = [
+  {
+    label: 'you give it a prompt',
+    events: turnUserScenario().events,
+    find: (frame) => (frame.human.state === 'talking' ? frame.human.pos : null),
+    before: 1000,
+    after: 4000,
+  },
+  {
+    label: 'it asks to run the tests: yes',
+    events: approvalRequestScenario().events,
+    find: answering(true),
+    before: 5000,
+    after: 3000,
+    zoom: 3,
+  },
+  {
+    label: 'it asks to run the tests: no',
+    events: approvalDeniedScenario().events,
+    find: answering(false),
+    before: 5000,
+    after: 3000,
+    zoom: 3,
+  },
+];
+
+const AGENT_AND_AGENT: Moment[] = [
+  {
+    label: 'a chat between two',
+    idleLife: OFFICE_IDLE_LIFE,
+    seeds: SEEDS,
+    find: together(
+      (a) => a.activity?.act === 'chat' && a.state === 'talking',
+      (a) => a.activity?.act === 'chat'
+    ),
+    after: 8000,
+  },
+  {
+    label: 'a lead briefs a helper',
+    events: briefScenario().events,
+    find: together(
+      (a) => a.role === 'lead' && a.state === 'talking' && a.show === true,
+      (a) => a.role === 'helper'
+    ),
+    before: 1000,
+    after: 6000,
+  },
+  {
+    label: 'a helper reports back',
+    events: workerStopScenario().events,
+    find: together(
+      (a) => a.role === 'helper' && a.state === 'talking',
+      (a) => a.role === 'lead'
+    ),
+    before: 1500,
+    after: 4000,
+  },
+];
+
+const HUMAN_AND_PET: Moment[] = [
+  {
+    label: 'you pat the cat (a click)',
+    idleLife: OFFICE_IDLE_LIFE,
+    seeds: SEEDS,
+    poke: clickOn(CAT),
+    find: reacting(CAT),
+    before: 1000,
+    after: 3500,
+  },
+  {
+    label: 'you pat the dog (a click)',
+    idleLife: OFFICE_IDLE_LIFE,
+    seeds: SEEDS,
+    poke: clickOn(DOG),
+    find: reacting(DOG),
+    before: 1000,
+    after: 3500,
+  },
+];
+
+const CELL = { w: 300, h: 220 };
+
+const sheet = (moments: readonly Moment[], cols = 3) => ({
+  render: () => mountMoments({ moments, registry, cols, cell: CELL }),
+});
+
+export default {
+  title: 'Interactions',
+};
+
+export const AgentAndPet = { name: 'Agent and pet', ...sheet(AGENT_AND_PET) };
+export const AgentAndHuman = { name: 'Agent and human', ...sheet(AGENT_AND_HUMAN) };
+export const AgentAndAgent = { name: 'Agent and agent', ...sheet(AGENT_AND_AGENT) };
+export const HumanAndPet = { name: 'Human and pet', ...sheet(HUMAN_AND_PET, 2) };
+/** Every pair at once. */
+export const All = {
+  ...sheet([...AGENT_AND_PET, ...AGENT_AND_HUMAN, ...AGENT_AND_AGENT, ...HUMAN_AND_PET], 4),
+};
