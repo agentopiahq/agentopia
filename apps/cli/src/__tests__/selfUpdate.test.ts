@@ -212,6 +212,18 @@ describe('startAutoUpdate', () => {
     t.auto.stop();
   });
 
+  it.each([
+    [true, 1_000_000 + SWITCH_WITHIN_MS],
+    [false, null],
+  ])('reports a download it waits on (detached: %s)', async (detached, switchBy) => {
+    const t = setUp({ detached, quiet: false });
+    expect(t.auto.status()).toEqual({ off: null, detached, ready: null });
+    await t.auto.tick();
+    t.advance(5000);
+    expect(t.auto.status().ready).toEqual({ version: '0.4.0', since: 1_000_000, switchBy });
+    t.auto.stop();
+  });
+
   it('does not download when auto-update is off, but still switches to a download', async () => {
     const store = new VersionStore(join(root, 'versions'));
     const updater = new Updater({ store, fetch: registry, registry: REGISTRY, version: '0.3.0' });
