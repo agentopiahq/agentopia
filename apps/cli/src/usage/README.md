@@ -106,6 +106,12 @@ December 2026.
 - **Old transcripts are looked at less often.** A refresh looks only at transcripts that changed
   within `RECENT_MS` (an hour), and under sessions that did; every transcript is looked at on a full
   scan every `FULL_SCAN_MS` (10 minutes) and on the first refresh after a start.
+- **The board shows the last year; nothing is deleted.** The report leaves out usage from before
+  `USAGE_WINDOW_MS` (a year) ago, all-time total included, and says from when (`since`). A transcript
+  not yet read and last written before then is never opened, which bounds the first read for anyone
+  with years of transcripts kept; it is stat'd again only on full scans, and read if resumed. What
+  was counted already stays in the cache and in memory, older than a year or not: only the report
+  leaves it out, so lengthening the window later shows it again.
 
 ## Measured
 

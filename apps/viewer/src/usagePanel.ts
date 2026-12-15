@@ -297,8 +297,13 @@ export class UsagePanel {
       minute: '2-digit',
     });
     const all = this.report.allTime;
+    const since = this.report.since;
+    const span =
+      since === undefined
+        ? 'all time'
+        : `since ${new Date(since).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}`;
     foot.innerHTML =
-      `<span>all time ${esc(money(all.cost))} · ${esc(tokens(all.tokens))} tokens</span>` +
+      `<span>${esc(span)} ${esc(money(all.cost))} · ${esc(tokens(all.tokens))} tokens</span>` +
       `<span>added up at ${esc(at)}</span>` +
       (this.demo ? '' : `<span>${esc(pricesNote(this.report.prices))}</span>`) +
       (this.report.unpriced.length

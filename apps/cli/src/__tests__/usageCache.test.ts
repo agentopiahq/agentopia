@@ -21,6 +21,7 @@ import {
   FileUsageStore,
   JsonlFollower,
   OfficeUsage,
+  USAGE_WINDOW_MS,
   UsageMonth,
   UsageReader,
   decodeMonth,
@@ -283,6 +284,21 @@ describe('usage kept between runs', () => {
     ]);
   });
 
+  it('leaves a transcript last written over a year ago unread, and reads it once resumed', async () => {
+    writeFileSync(transcript, assistant('a', 'sid-1'));
+    const old = join(project, 'sid-2.jsonl');
+    writeFileSync(old, assistant('b', 'sid-2'));
+    const longAgo = (Date.now() - USAGE_WINDOW_MS - 86_400_000) / 1000;
+    utimesSync(old, longAgo, longAgo);
+    expect(sessions(await run())).toEqual([['claude:sid-1', 1]]);
+
+    appendFileSync(old, assistant('c', 'sid-2'));
+    expect(sessions(await run())).toEqual([
+      ['claude:sid-1', 1],
+      ['claude:sid-2', 2],
+    ]);
+  });
+
   it("keeps each month's sessions as soon as they are read, letting go of its fingerprints", async () => {
     const at = (month: number, day: number) => Date.UTC(2025, month, day, 9);
     writeFileSync(
@@ -317,7 +333,10 @@ describe('usage kept between runs', () => {
       [new Dated([root], async () => undefined)],
       undefined,
       0,
-      () => files
+      () => files,
+      undefined,
+      // Back in 2025: shown in full, not just the last year.
+      null
     );
     expect((await usage.report(Date.now())).allTime.requests).toBe(2);
     // October is kept before November is read, and its fingerprints let go

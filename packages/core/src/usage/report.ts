@@ -74,8 +74,10 @@ export interface UsageReport {
   days: UsagePeriod[];
   weeks: UsagePeriod[];
   months: UsagePeriod[];
-  /** Every entry ever read. */
+  /** Every entry read, since `since` when there is one. */
   allTime: UsageTotals;
+  /** Usage before this moment is left out of the report (kept, just not shown). */
+  since?: number;
   /** Models seen that have no price, so their cost reads as 0. */
   unpriced: string[];
   /** Every harness with usage, by id, with the name the ledger shows. */
@@ -123,6 +125,8 @@ export interface UsageReportOptions {
   months?: number;
   /** How many sessions each project lists, per period. */
   topSessions?: number;
+  /** Leave out usage from before this moment: the periods and `allTime` start here. */
+  since?: number;
 }
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -243,13 +247,18 @@ export function buildUsageReport(
   const localDay = (ts: number): number => Math.floor((ts + offsetOf(ts) * 60_000) / DAY_MS);
 
   const today = localDay(options.now);
-  const list = [...entries];
+  const since = options.since;
+  const list = since === undefined ? [...entries] : [...entries].filter((e) => e.ts >= since);
   // Back to the first day anything was used, within reason.
   let earliest = today;
   for (const e of list) {
     earliest = Math.min(earliest, localDay(e.ts));
   }
-  earliest = Math.max(earliest, today - HISTORY_DAYS + 1);
+  earliest = Math.max(
+    earliest,
+    today - HISTORY_DAYS + 1,
+    since === undefined ? -Infinity : localDay(since)
+  );
   const nDays = options.days ?? Math.max(31, today - earliest + 1);
   const nWeeks = options.weeks ?? Math.max(12, (weekStart(today) - weekStart(earliest)) / 7 + 1);
   const nMonths = options.months ?? Math.max(12, monthOf(today) - monthOf(earliest) + 1);
@@ -379,5 +388,6 @@ export function buildUsageReport(
     unpriced: [...unpriced].sort(),
     harnesses: [...seen].sort().map((id) => ({ id, label: harnessLabel(id) })),
     prices: options.prices ?? { source: 'bundled' },
+    ...(since === undefined ? {} : { since }),
   };
 }

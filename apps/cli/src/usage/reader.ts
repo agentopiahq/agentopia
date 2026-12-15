@@ -87,6 +87,12 @@ export interface FileScan {
 export const RECENT_MS = 60 * 60_000;
 /** Every file is looked at again at least this often (a full scan). */
 export const FULL_SCAN_MS = 10 * 60_000;
+/**
+ * The usage board shows the last year. A transcript last written before then
+ * is never read (only stat'd, on full scans, in case it is resumed); what was
+ * counted before stays kept, just left out of the report.
+ */
+export const USAGE_WINDOW_MS = 365 * 24 * 60 * 60 * 1000;
 
 /**
  * Prompt sizes rows are always split at, whatever today's prices say, so a
@@ -176,11 +182,14 @@ export abstract class JsonlUsageReader implements UsageReader {
   private scannedAt = -Infinity;
   private changes = 0;
   private reading: UsageLoading | null = null;
+  /** Files last seen written before the window, never read: looked at again only on full scans. */
+  private outside = new Set<string>();
 
   constructor(
     protected readonly adapter: UsageAdapter,
     private readonly fullScanMs = FULL_SCAN_MS,
-    private readonly now: () => number = Date.now
+    private readonly now: () => number = Date.now,
+    private readonly windowMs = USAGE_WINDOW_MS
   ) {}
 
   get harness(): string {
@@ -366,9 +375,13 @@ export abstract class JsonlUsageReader implements UsageReader {
       const now = this.now();
       const full = now - this.scannedAt >= this.fullScanMs;
       const recent = (path: string): boolean => {
+        if (this.outside.has(path)) {
+          return false;
+        }
         const at = this.follower.changedAt(path);
         return at === undefined || now - at < RECENT_MS;
       };
+      const since = now - this.windowMs;
       const listed: UsageFile[] = [];
       for await (const file of this.files({ full, recent })) {
         // A quick scan looks only at what changed lately.
@@ -381,8 +394,15 @@ export abstract class JsonlUsageReader implements UsageReader {
         const batch = listed.slice(i, i + STAT_BATCH);
         const stats = await Promise.all(batch.map((f) => stat(f.path).catch(() => null)));
         stats.forEach((st, j) => {
-          if (st && this.follower.pending(batch[j].path, st)) {
+          const path = batch[j].path;
+          // Not read before and not written within the window: left unread.
+          if (st && st.mtimeMs < since && this.follower.place(path) === undefined) {
+            this.outside.add(path);
+          } else if (st && this.follower.pending(path, st)) {
+            this.outside.delete(path);
             pending.push({ file: batch[j], st });
+          } else if (st) {
+            this.outside.delete(path);
           }
         });
       }
@@ -582,7 +602,9 @@ export class OfficeUsage implements UsageSource {
     private readonly prices: PriceSource = bundledPrices,
     private readonly refreshMs = USAGE_REFRESH_MS,
     private readonly stores: ((harness: string) => UsageStore) | null = null,
-    private readonly waitMs = REPORT_WAIT_MS
+    private readonly waitMs = REPORT_WAIT_MS,
+    /** How far back the report goes (null: as far as there is usage). */
+    private readonly windowMs: number | null = USAGE_WINDOW_MS
   ) {
     this.byHarness = new Map(readers.map((r) => [r.harness, r]));
   }
@@ -609,6 +631,7 @@ export class OfficeUsage implements UsageSource {
       })(),
       {
         now,
+        ...(this.windowMs === null ? {} : { since: now - this.windowMs }),
         offsetOf: (ts) => -new Date(ts).getTimezoneOffset(),
         pricesFor: (harness) => this.prices.tableFor(harness),
         prices: this.prices.source(),
