@@ -118,6 +118,7 @@ describe('the idle activity list', () => {
         from: { x: 13, y: 15 },
         freeDesks: DESKS.map((d) => d.seat),
         taken: () => false,
+        pets: [{ id: 'pet/cat', kind: 'cat', pos: { x: 12, y: 15 } }],
       };
       const plans = activity.plan(ctx);
       expect(plans).not.toBeNull();
@@ -245,7 +246,12 @@ describe('Director with idle life', () => {
   });
 
   it('keeps each resident busy with a mix of everything on the list, never twice running', () => {
-    const { clock, director } = office();
+    const clock = manualClock(1000);
+    const director = new Director({
+      clock,
+      rng: seededRng(7),
+      idleLife: { residents: 4, pets: ['cat', 'dog'] },
+    });
     const seen = new Set<string>();
     const lastBy = new Map<string, string>();
     run(director, clock, 20 * 60_000, (frame) => {
@@ -262,6 +268,8 @@ describe('Director with idle life', () => {
         }
       }
     });
+    // A pat in passing is no activity on the list, just a moment out of one.
+    seen.delete('pet-pat');
     expect([...seen].sort()).toEqual(IDLE_ACTIVITIES.map((a) => a.id).sort());
   });
 

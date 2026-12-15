@@ -1,4 +1,4 @@
-import { Actor, ArmSwing, IdleProp } from '@agentopia/core';
+import { Actor, ArmSwing, FetchStage, IdleProp } from '@agentopia/core';
 
 import type { Pose, PoseView, Vec } from './character';
 import { SHEET } from './kit/palette';
@@ -86,6 +86,11 @@ function now(t: number, every: number, on: number, phase: number): number {
   return Math.sin((at / on) * Math.PI);
 }
 
+/** Which of the office pets an avatar is with (pet ids are `pet/<kind>`). */
+function petKindOf(actor: Actor): 'cat' | 'dog' {
+  return actor.activity?.pet?.startsWith('pet/dog') ? 'dog' : 'cat';
+}
+
 /** A steady phase per avatar, so a cafe full of sippers never sips in unison. */
 function phaseOf(id: string): number {
   let h = 0;
@@ -112,6 +117,65 @@ function sideToSide(pose: Pose, sway: number): void {
     { x: pose.hands[0].x + dx, y: pose.hands[0].y + dy },
     { x: pose.hands[1].x + dx, y: pose.hands[1].y + dy },
   ];
+}
+
+/** How long a throw takes, from the arm going over to the follow-through, ms. */
+const THROW_MS = 500;
+
+/**
+ * Playing fetch with the ball out of hand: the throw's follow-through, then
+ * up on their toes cheering the dog on while it runs after it and brings it
+ * back, then bent down for it where the dog drops it.
+ */
+function fetchPose(
+  pose: Pose,
+  stage: FetchStage,
+  ms: number,
+  t: number,
+  kit: PoseKit,
+  f: number,
+  hand: 0 | 1,
+  other: 0 | 1,
+  phase: number
+): void {
+  const ground = pose.feet[0].y;
+  const body = pose.body;
+  pose.point = null;
+  if (stage === 'out' && ms < THROW_MS) {
+    // The arm comes over from up behind and right out in front, the body
+    // leaning into it.
+    const k = Math.min(1, ms / THROW_MS);
+    const swing = 1 - (1 - k) * (1 - k);
+    const a = -2.2 + swing * 2.4;
+    pose.hands[hand] = kit.reach(
+      body,
+      { x: body.x + f * Math.cos(a) * 14, y: body.y - 4 + Math.sin(a) * 14 },
+      1
+    );
+    pose.hands[other] = kit.reach(body, { x: -f * 7, y: ground - 10 }, 0.5);
+    pose.tilt = f * (0.04 + swing * 0.14);
+    body.x += f * swing * 1.2;
+    pose.look = { eyes: 'open', mouth: 'open' };
+    return;
+  }
+  if (stage === 'drop') {
+    // Bent down to where the dog drops it, picking it up.
+    const k = Math.sin(Math.min(1, ms / 800) * Math.PI);
+    body.y += 2.6 * k;
+    pose.squash = 1 - 0.08 * k;
+    pose.tilt = f * 0.16 * k;
+    pose.hands[hand] = kit.reach(body, { x: f * (10 + 2 * k), y: ground - 12 + 8 * k }, 1);
+    pose.hands[other] = kit.reach(body, { x: -f * 5, y: ground - 7 }, 0.5);
+    pose.look = { eyes: 'open', mouth: 'smile' };
+    return;
+  }
+  // Up on their toes, hands up, cheering it on.
+  const hop = Math.abs(Math.sin(t * 6 + phase));
+  body.y -= hop * 1.2;
+  const wave = Math.sin(t * 9 + phase) * 1.5;
+  pose.hands[hand] = kit.reach(body, { x: f * 8 + wave, y: body.y - 13 - hop }, 1);
+  pose.hands[other] = kit.reach(body, { x: -f * 6 - wave, y: body.y - 12 - hop }, 1);
+  pose.look = { eyes: 'open', mouth: 'grin' };
 }
 
 /**
@@ -258,6 +322,54 @@ export function activityPose(
       pose.look = { eyes: 'open', mouth: 'flat' };
       break;
     }
+    case 'pat': {
+      // Beside the pet, bent toward it, the front hand stroking it from the
+      // neck down its back, clear of its face; the other at its side; eyes
+      // shut a moment now and then, all smiles. Down low for the cat; the
+      // dog, sat up, comes up to its chest.
+      const ground = pose.feet[0].y;
+      const dog = petKindOf(actor) === 'dog';
+      const stroke = Math.sin(t * 3.6 + phase);
+      const s = (stroke + 1) / 2;
+      body.y += (dog ? 0.8 : 2.6) + Math.abs(stroke) * 0.4;
+      body.x += f * (dog ? 1 : 2);
+      pose.squash = dog ? 0.97 : 0.9;
+      pose.tilt = f * (dog ? 0.1 : 0.2);
+      const to: Vec = dog
+        ? { x: f * (14 + s * 3.5), y: ground - 15 + s * 2 }
+        : { x: f * (13 + s * 3.5), y: ground - 11 + s * 1.2 };
+      pose.hands[hand] = kit.reach(body, to, 0.5);
+      pose.hands[other] = kit.reach(body, { x: -f * 6, y: ground - 7 }, 0.5);
+      pose.look = { eyes: now(t, 3.4, 1.4, phase) > 0.3 ? 'closed' : 'open', mouth: 'smile' };
+      pose.point = null;
+      break;
+    }
+    case 'play': {
+      const fetch = activity.fetch;
+      if (fetch && fetch.stage !== 'ready') {
+        fetchPose(pose, fetch.stage, fetch.ms, t, kit, f, hand, other, phase);
+        break;
+      }
+      // Crouched to the pet's level, the toy held out in the front hand and
+      // wiggled about over it: a feather on its wand for the cat for it to
+      // chase, the ball waggled to and fro to tease the dog before the throw.
+      // A little bounce, beaming.
+      const ground = pose.feet[0].y;
+      const wiggle = Math.sin(t * 5.2 + phase);
+      const bob = Math.abs(Math.sin(t * 2.6 + phase));
+      body.y += 2.6 - bob * 0.8;
+      pose.squash = 0.92;
+      pose.tilt = f * 0.1;
+      pose.hands[hand] = kit.reach(
+        body,
+        { x: f * (12 + wiggle * 1.8), y: ground - 9 - bob * 2.5 },
+        1
+      );
+      pose.hands[other] = kit.reach(body, { x: -f * 3.5, y: ground - 4 }, 0.5);
+      pose.look = { eyes: 'open', mouth: 'grin' };
+      pose.point = null;
+      break;
+    }
     case 'chat':
       if (actor.state !== 'talking') {
         // Listening: a nod now and then, smiling.
@@ -283,6 +395,11 @@ const PROP = {
   chip: '#6b4226',
   can: '#6fae79',
   canDark: '#4f8a5a',
+  wand: '#b98a5a',
+  feather: '#e0607e',
+  featherTip: '#f2c14e',
+  ball: '#d8e45a',
+  ballSeam: '#fbf6ea',
 } as const;
 
 type Ctx = CanvasRenderingContext2D;
@@ -386,6 +503,10 @@ export function drawProp(g: Ctx, pose: Pose, actor: Actor, t: number): void {
       }
       break;
     }
+    case 'wand':
+    case 'ball':
+      drawToy(g, prop, hand, f, t);
+      break;
     case 'can': {
       // A watering can, its spout out ahead, tipped while it pours.
       const pouring = actor.activity?.act === 'water' && actor.state !== 'walking';
@@ -422,4 +543,65 @@ export function drawProp(g: Ctx, pose: Pose, actor: Actor, t: number): void {
       break;
     }
   }
+}
+
+/**
+ * A toy for a pet, held at `hand`, out toward `f` (1 or -1): a feather on a
+ * wand on a string for the cat, a tennis ball for the dog. The human's rig
+ * draws it too.
+ */
+export function drawToy(g: Ctx, prop: 'wand' | 'ball', hand: Vec, f: number, t: number): void {
+  if (prop === 'wand') {
+    // A cat toy: a stick held up and out, a string off its tip, and a
+    // feather on the end of it, dancing about.
+    const wiggle = Math.sin(t * 5.2) * 0.35;
+    const tip = {
+      x: hand.x + f * 9 * Math.cos(0.5 + wiggle),
+      y: hand.y - 9 * Math.sin(0.5 + wiggle),
+    };
+    g.beginPath();
+    g.moveTo(hand.x, hand.y);
+    g.lineTo(tip.x, tip.y);
+    g.strokeStyle = SHEET.ink;
+    g.lineWidth = 1.5;
+    g.lineCap = 'round';
+    g.stroke();
+    g.strokeStyle = PROP.wand;
+    g.lineWidth = 0.7;
+    g.stroke();
+    // The string swings behind the tip's movement.
+    const swing = Math.sin(t * 5.2 - 0.9);
+    const end = { x: tip.x + f * (2.5 + swing * 2.5), y: tip.y + 7 + Math.cos(t * 10) * 0.6 };
+    g.beginPath();
+    g.moveTo(tip.x, tip.y);
+    g.quadraticCurveTo(tip.x + f * swing * 3, tip.y + 4, end.x, end.y);
+    g.strokeStyle = SHEET.ink;
+    g.lineWidth = 0.5;
+    g.stroke();
+    g.save();
+    g.translate(end.x, end.y);
+    g.rotate(swing * 0.5);
+    g.beginPath();
+    g.ellipse(0, 1.8, 1.1, 2.4, 0, 0, Math.PI * 2);
+    outlined(g, PROP.feather, 0.7);
+    g.beginPath();
+    g.ellipse(0, 3.2, 0.6, 1, 0, 0, Math.PI * 2);
+    g.fillStyle = PROP.featherTip;
+    g.fill();
+    g.restore();
+    return;
+  }
+  // A tennis ball in the hand.
+  const x = hand.x + f * 1.2;
+  const y = hand.y - 2;
+  g.beginPath();
+  g.arc(x, y, 2.3, 0, Math.PI * 2);
+  outlined(g, PROP.ball);
+  g.beginPath();
+  g.arc(x - 2.6, y, 2.1, -0.7, 0.7);
+  g.moveTo(x + 2.6 + 2.1 * Math.cos(Math.PI - 0.7), y + 2.1 * Math.sin(Math.PI - 0.7));
+  g.arc(x + 2.6, y, 2.1, Math.PI - 0.7, Math.PI + 0.7);
+  g.strokeStyle = PROP.ballSeam;
+  g.lineWidth = 0.55;
+  g.stroke();
 }

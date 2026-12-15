@@ -12,25 +12,27 @@ import {
   TALK_MS,
   choreographyFor,
 } from './choreography';
-import { Clock, Rng } from './clock';
+import { Clock, Rng, seededRng } from './clock';
 import { CONVERSATIONS, lineStarts } from './conversations';
 import { cycleMsFor, loopEnd } from './cycles';
 import { AgentopiaEvent, LEAD_WORKER } from './events';
-import { HumanCues, HumanLife } from './human';
+import { HUMAN_ID, HumanCues, HumanLife } from './human';
 import {
   ArmSwing,
   BlindPull,
   IDLE_ACTIVITIES,
   IdleAct,
   IdleActivity,
+  IdlePet,
   IdlePlanContext,
   IdleProp,
   IdleStep,
   LOITER_SPOTS,
   WindowSpot,
+  besidePet,
   between,
 } from './idle';
-import { PetLife, PetView } from './petLife';
+import { FetchStage, PetCompany, PetLife, PetView } from './petLife';
 import { PetKind, PetReaction } from './pets';
 import { SequencedEvent } from './reader';
 import { isWalkable, route } from './route';
@@ -103,6 +105,13 @@ export interface ActivityView {
   pull?: BlindPull;
   /** Once there, standing swaying: how its arms swing. */
   arms?: ArmSwing;
+  /** The office pet it is going to see, or patting, or playing with, by id. */
+  pet?: string;
+  /**
+   * Playing fetch: where the game has got to (`PetGame.stage`) and ms into
+   * it. The ball is in hand (`prop`) only while it is `ready` to throw.
+   */
+  fetch?: { stage: FetchStage; ms: number };
   /** Unique to this step of this run, for effects that fire once (a blind pulled). */
   key: string;
 }
@@ -294,6 +303,10 @@ interface IdleMind {
   lastTurn: number;
   /** Counts activities, for each step's unique key. */
   seq: number;
+  /** Not to stop and pat a pet going by again before this. */
+  patAfter: number;
+  /** Broken off holding a step to pat a pet: how far into it, to pick up from, ms. */
+  resume: number | null;
 }
 
 /** What every figure on the floor has: where it is, where it is going, and what it shows. */
@@ -507,6 +520,35 @@ const PACE = 0.45;
 
 const PERFORMING = new Set<ActorState>(['working', 'slump', 'talking', 'waiting']);
 
+/** A pet that comes this near an idle avatar is in reach to pat, in tiles. */
+const PAT_REACH = 1.1;
+/** How likely an idle avatar is to pat a pet that comes within reach. */
+const PAT_CHANCE = 0.45;
+/** After a pat in passing, how long before the same avatar stops for another, ms. */
+const PAT_COOLDOWN_MS = 20_000;
+/** Patting one in passing: what stands for its activity. */
+const PAT_IN_PASSING = 'pet-pat';
+/**
+ * What an avatar may break off from to pat a pet going by: standing about, a
+ * drink or a snack, a book, a look at the board. Not a chat, a nap, a seat,
+ * nor anything it is working with its hands.
+ */
+const PATTABLE_FROM = new Set<IdleAct>(['sway', 'swing', 'study', 'read', 'drink', 'eat']);
+/** What a pet may be doing to be patted, or played with: on its feet, or sat about, awake. */
+const PET_FREE = new Set<PetView['act']>([
+  'stand',
+  'walk',
+  'trot',
+  'sniff',
+  'sit',
+  'gaze',
+  'loaf',
+  'stretch',
+  'play',
+  'beg',
+  'groom',
+]);
+
 function dist(a: Point, b: Point): number {
   return Math.hypot(a.x - b.x, a.y - b.y);
 }
@@ -584,6 +626,8 @@ function newMind(now: number): IdleMind {
     pair: null,
     lastTurn: -1,
     seq: 0,
+    patAfter: 0,
+    resume: null,
   };
 }
 
@@ -633,6 +677,14 @@ export class Director {
   private residentSeq = 0;
   /** The office pets, made on the first frame. */
   private petLife: PetLife | null = null;
+  /** The pets as they were last frame, which idle avatars see. */
+  private petViews: PetView[] = [];
+  /** Chance for pats in passing: a stream of its own, so pets never shift the avatars' own. */
+  private petRng: Rng | null = null;
+  /** Each avatar's pets in reach, already met: one chance to pat a pet each time it comes by. */
+  private petMeets = new Map<string, Set<string>>();
+  /** Where each pet step's pet was when its spot beside it was worked out. */
+  private petAnchors = new WeakMap<IdleStep, Point>();
   private readonly petKinds: readonly PetKind[];
   /** See `DirectorOptions.talk`. */
   private readonly talk: TalkTiming;
@@ -1174,14 +1226,15 @@ export class Director {
     }
 
     const human = this.human.frame(now, dtMs, this.humanCues());
+    const pets = this.petFrame(now, dtMs, actors);
     return {
       at: now,
-      actors,
+      actors: actors.map((a) => withFetch(a, pets)),
       desks: desks.sort((a, b) => a.slot - b.slot),
       waiting,
-      human,
+      human: withFetch(human, pets),
       lagMs: worstLag,
-      pets: this.petFrame(now, dtMs, actors),
+      pets,
     };
   }
 
@@ -1695,6 +1748,16 @@ export class Director {
       asked,
       answer,
       taken: (spot) => claimed.some((c) => dist(c, spot) < 0.6),
+      pets: this.freePets(),
+      petAt: (id) => {
+        const pet = this.petViews.find((p) => p.id === id);
+        return pet ? { ...pet.pos } : null;
+      },
+      pat: (id, by) => {
+        const reaction = this.petLife?.pat(id, this.clock.now(), by) ?? null;
+        return reaction ? { ms: reaction.ms, grumpy: reaction.mood === 'grumpy' } : null;
+      },
+      fetching: (id) => this.ballOut(id, HUMAN_ID),
     };
   }
 
@@ -1853,6 +1916,7 @@ export class Director {
       return [];
     }
     this.petLife ??= new PetLife(this.petKinds, this.rng, now);
+    this.petRng ??= seededRng(Math.floor(this.rng() * 2 ** 32));
     const avatars = actors.map((a) => ({
       avatar: a.avatar ?? a.id,
       pos: a.pos,
@@ -1868,7 +1932,174 @@ export class Director {
         body.mind ? body.mind.steps.slice(body.mind.index).map((step) => step.spot) : []
       ),
     ];
-    return this.petLife.frame(now, dtMs, avatars, claimed);
+    this.petViews = this.petLife.frame(now, dtMs, avatars, claimed, this.petCompany());
+    return this.petViews;
+  }
+
+  /** Every idle avatar (and the human) with a pet: on the way over, patting it, or playing with it. */
+  private petCompany(): PetCompany[] {
+    const out: PetCompany[] = [];
+    for (const body of this.idlers()) {
+      const step = body.mind?.steps[body.mind.index];
+      if (step?.pet === undefined || (step.act !== 'pat' && step.act !== 'play')) {
+        continue;
+      }
+      out.push({
+        pet: step.pet,
+        avatar: body.avatar,
+        pos: { ...body.pos },
+        act: step.act,
+        there: body.mind?.heldSince !== null,
+        toward: { ...(step.faceTo ?? body.pos) },
+      });
+    }
+    const human = this.human.company();
+    if (human) {
+      out.push(human);
+    }
+    return out;
+  }
+
+  /** Is this pet off after a ball `avatar` threw, or bringing it back? */
+  private ballOut(petId: string, avatar: string): boolean {
+    const game = this.petViews.find((p) => p.id === petId)?.game;
+    return game?.kind === 'fetch' && game.with === avatar && game.stage !== 'ready';
+  }
+
+  /** Is some idle avatar (or the human) going to see this pet, or with it already? */
+  private petTaken(petId: string, except?: Body): boolean {
+    if (this.human.petId() === petId) {
+      return true;
+    }
+    return this.idlers().some(
+      (body) =>
+        body !== except &&
+        body.mind !== undefined &&
+        body.mind.steps.slice(body.mind.index).some((step) => step.pet === petId)
+    );
+  }
+
+  /** The pets free to be patted or played with: down on the floor, awake, and nobody else's. */
+  private freePets(self?: Body): IdlePet[] {
+    return this.petViews
+      .filter(
+        (pet) =>
+          pet.z < 0.01 &&
+          pet.mood === undefined &&
+          PET_FREE.has(pet.act) &&
+          !this.petTaken(pet.id, self)
+      )
+      .map((pet) => ({ id: pet.id, kind: pet.kind, pos: { ...pet.pos } }));
+  }
+
+  /**
+   * An idle avatar a pet comes by may stop and pat it: once a time it comes
+   * within reach, by chance, unless it is busy with something it can't put
+   * down. Whatever it was holding waits, and picks up where it left off.
+   */
+  private patInPassing(body: Body, mind: IdleMind, now: number): void {
+    const rng = this.petRng;
+    if (!rng || this.petViews.length === 0) {
+      return;
+    }
+    const met = this.petMeets.get(body.avatar) ?? new Set<string>();
+    this.petMeets.set(body.avatar, met);
+    const inReach = this.petViews.filter((pet) => dist(pet.pos, body.pos) <= PAT_REACH);
+    for (const id of [...met]) {
+      if (!inReach.some((pet) => pet.id === id)) {
+        met.delete(id);
+      }
+    }
+    const step = mind.steps[mind.index];
+    const free =
+      mind.pair === null &&
+      now >= mind.patAfter &&
+      (!step ||
+        (step.pet === undefined &&
+          !step.seated &&
+          (mind.heldSince === null || PATTABLE_FROM.has(step.act))));
+    for (const pet of inReach) {
+      if (met.has(pet.id)) {
+        continue;
+      }
+      met.add(pet.id);
+      if (!free || rng() >= PAT_CHANCE) {
+        continue;
+      }
+      const ok = this.freePets(body).find((p) => p.id === pet.id);
+      const spot = ok && besidePet(ok.pos, ok.kind, body.pos);
+      if (!ok || !spot) {
+        continue;
+      }
+      const pat: IdleStep = {
+        spot,
+        pet: ok.id,
+        faceTo: ok.pos,
+        act: 'pat',
+        ms: 2000,
+      };
+      mind.patAfter = now + PAT_COOLDOWN_MS;
+      if (!step) {
+        mind.activity = PAT_IN_PASSING;
+        mind.steps = [pat];
+        mind.index = 0;
+        mind.seq += 1;
+      } else {
+        mind.resume = mind.heldSince === null ? null : now - mind.heldSince;
+        mind.steps = [...mind.steps.slice(0, mind.index), pat, ...mind.steps.slice(mind.index)];
+      }
+      mind.heldSince = null;
+      mind.viaDone = false;
+      return;
+    }
+  }
+
+  /**
+   * A step with a pet keeps beside it: where to stand is worked out again
+   * whenever the pet has moved off, and the avatar faces it, until it gets
+   * there; in a game it keeps facing that way while the pet dashes about in
+   * front of it. False when the pet is nowhere to be found.
+   */
+  private keepBesidePet(body: Body, mind: IdleMind, step: IdleStep): boolean {
+    const pet = this.petViews.find((p) => p.id === step.pet);
+    if (!pet) {
+      return false;
+    }
+    // Changed in place: the steps after this one with the pet (the game
+    // after the pat) share the spot, and where it faces.
+    const at = this.petAnchors.get(step);
+    if (!at || (dist(at, pet.pos) > 0.3 && dist(body.pos, step.spot) > 0.05)) {
+      const beside = at ? besidePet(pet.pos, pet.kind, body.pos) : null;
+      if (beside) {
+        Object.assign(step.spot, beside);
+      }
+      this.petAnchors.set(step, { ...pet.pos });
+    }
+    if (mind.heldSince === null) {
+      step.faceTo = Object.assign(step.faceTo ?? {}, pet.pos);
+    }
+    return true;
+  }
+
+  /**
+   * Arrived beside a pet to pat it: the pet takes it as it will, and the pat
+   * lasts as long as its reaction. A grumpy one wants no game after.
+   */
+  private patPet(body: Body, mind: IdleMind, step: IdleStep): void {
+    const reaction =
+      step.pet === undefined
+        ? null
+        : (this.petLife?.pat(step.pet, this.clock.now(), body.pos) ?? null);
+    if (!reaction) {
+      // It can't be patted now (mid-jump, say): leave it be.
+      step.ms = 0;
+      mind.steps = mind.steps.filter((s, i) => i <= mind.index || s.pet !== step.pet);
+      return;
+    }
+    step.ms = reaction.ms;
+    if (reaction.mood === 'grumpy') {
+      mind.steps = mind.steps.filter((s, i) => i <= mind.index || s.pet !== step.pet);
+    }
   }
 
   // ---- idle life --------------------------------------------------------------
@@ -2064,7 +2295,8 @@ export class Director {
       (seat, slot) => this.desks[slot] === null && !taken(seat)
     );
     const heard = (opening: string): boolean => this.heardChats.includes(opening);
-    return { rng: this.rng, from: body.pos, desk, freeDesks, taken, heard };
+    const pets = this.freePets(body);
+    return { rng: this.rng, from: body.pos, desk, freeDesks, taken, heard, pets };
   }
 
   /** Someone between activities, who did not just do this one, and could join in. */
@@ -2163,7 +2395,8 @@ export class Director {
 
   private finish(body: Body, mind: IdleMind, now: number): void {
     const last = mind.steps[mind.steps.length - 1];
-    mind.last = mind.activity;
+    // A pat in passing is no activity of its own: the one before still counts.
+    mind.last = mind.activity === PAT_IN_PASSING ? mind.last : mind.activity;
     mind.activity = null;
     mind.steps = [];
     mind.index = 0;
@@ -2197,10 +2430,20 @@ export class Director {
     if (!mind) {
       return;
     }
+    this.patInPassing(body, mind, now);
     if (mind.steps.length === 0 && now >= mind.restUntil) {
       this.choose(body, now);
     }
     const step = mind.steps[mind.index];
+    if (step?.pet !== undefined && !this.keepBesidePet(body, mind, step)) {
+      // The pet has gone (there are none now): on with the rest.
+      mind.steps = mind.steps.filter((s) => s.pet !== step.pet);
+      mind.heldSince = null;
+      if (mind.index >= mind.steps.length) {
+        this.finish(body, mind, now);
+      }
+      return;
+    }
     if (!step) {
       // Resting between activities, wherever it got up.
       if (!this.stroll(body, dtMs, STROLL, 'walking')) {
@@ -2220,8 +2463,15 @@ export class Director {
       return;
     }
     if (mind.heldSince === null) {
-      mind.heldSince = now;
+      // Back to what it broke off to pat a pet: on from where it was.
+      mind.heldSince = mind.resume !== null && step.pet === undefined ? now - mind.resume : now;
+      if (step.pet === undefined) {
+        mind.resume = null;
+      }
       mind.pair?.arrived.add(body.avatar);
+      if (step.act === 'pat') {
+        this.patPet(body, mind, step);
+      }
     }
     let done: boolean;
     if (step.act === 'chat' && mind.pair) {
@@ -2252,7 +2502,10 @@ export class Director {
         body.bubbleUntil = now + starts[turn + 1] - elapsed - 250;
       }
     } else {
-      done = now - mind.heldSince >= step.ms;
+      // A game of fetch ends with the ball back in hand.
+      done =
+        now - mind.heldSince >= step.ms &&
+        !(step.act === 'play' && step.pet !== undefined && this.ballOut(step.pet, body.avatar));
       body.state = stateForAct(step.act);
     }
     if (done) {
@@ -2293,7 +2546,32 @@ export class Director {
       blind: there ? step.blind : undefined,
       pull: there ? step.pull : undefined,
       arms: there ? step.arms : undefined,
+      pet: step.pet,
       key: `${body.avatar}#${mind.seq}.${mind.index}`,
     };
   }
+}
+
+/**
+ * An avatar playing fetch, as the dog reports the game: the ball in hand only
+ * while it is ready to throw, and where the game has got to.
+ */
+function withFetch(actor: Actor, pets: readonly PetView[]): Actor {
+  const act = actor.activity;
+  if (act?.act !== 'play' || act.pet === undefined) {
+    return actor;
+  }
+  const game = pets.find((p) => p.id === act.pet)?.game;
+  if (game?.kind !== 'fetch' || game.with !== (actor.avatar ?? actor.id)) {
+    return actor;
+  }
+  const stage = game.stage ?? 'ready';
+  return {
+    ...actor,
+    activity: {
+      ...act,
+      prop: stage === 'ready' ? act.prop : undefined,
+      fetch: { stage, ms: game.ms ?? 0 },
+    },
+  };
 }

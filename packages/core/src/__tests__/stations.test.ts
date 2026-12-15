@@ -56,6 +56,21 @@ describe('walking routes', () => {
     expect(route({ x: 13, y: 18 }, { x: 13, y: 18 })).toEqual([]);
   });
 
+  it('never cuts a corner through the furniture, setting off from close by a wall', () => {
+    const from = { x: 21.34, y: 20.83 };
+    const to = { x: 20.92, y: 5.1 };
+    expect(isWalkable(from)).toBe(true);
+    let at = from;
+    for (const next of route(from, to)) {
+      for (let k = 0; k <= 40; k++) {
+        const p = { x: at.x + ((next.x - at.x) * k) / 40, y: at.y + ((next.y - at.y) * k) / 40 };
+        const hit = OBSTACLES.find((r) => p.x > r.x0 && p.x < r.x1 && p.y > r.y0 && p.y < r.y1);
+        expect(hit).toBeUndefined();
+      }
+      at = next;
+    }
+  });
+
   it('gives the same route every time', () => {
     const a = route(STATIONS.door.spot, DESKS[0].seat);
     expect(route(STATIONS.door.spot, DESKS[0].seat)).toEqual(a);

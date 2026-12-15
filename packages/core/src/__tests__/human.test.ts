@@ -85,7 +85,8 @@ describe('the human in the office', () => {
       40 * 60_000,
       (f) => {
         const human = f.human;
-        if (!human.activity) {
+        // Walking, or off with a pet: not at a spot.
+        if (!human.activity || human.activity.id === 'human-pet') {
           return;
         }
         const at = HUMAN_SPOTS.findIndex(

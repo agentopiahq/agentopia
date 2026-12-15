@@ -27,9 +27,13 @@ import { Point } from './stations';
  * things only pets do: jump up onto a perch and back down, and keep beside
  * an avatar that is on the move.
  *
- * Petted (`pat`, a click on one in the viewer), a pet stops where it is,
- * reacts, and then carries on with what it was doing; a grumpy one goes off
- * and does something else instead.
+ * Petted (`pat`: a click on one in the viewer, or an avatar bending down to
+ * it), a pet stops where it is, reacts, and then carries on with what it was
+ * doing; a grumpy one goes off and does something else instead.
+ *
+ * An idle avatar may come over to it (`PetCompany`): the pet stops and
+ * waits for them, looking up, takes its pat, and if they have come to play,
+ * dashes round them pouncing at the toy until they have had enough.
  *
  * Pets take part in nothing else. No beat waits for them and nobody walks
  * round them; they keep out of the avatars' way instead, by never planning a
@@ -56,7 +60,84 @@ export interface PetView {
   phase: number;
   /** 0..1 through the step it is holding (or the jump). */
   progress: number;
+  /** In a game with someone: chasing the feather on their wand, or fetching their ball. */
+  game?: PetGame;
 }
+
+/** Where a game of fetch has got to: see `PetGame.stage`. */
+export type FetchStage = 'ready' | 'out' | 'carry' | 'drop';
+
+/** A game a pet is playing with someone (`PetView.game`). */
+export interface PetGame {
+  /** A feather on a wand to chase (the cat), or a ball to fetch (the dog). */
+  kind: 'wand' | 'fetch';
+  /** Who with: their figure (`human` for you). */
+  with: string;
+  /**
+   * Fetching: the ball in their hand, waiting to be thrown (`ready`); thrown,
+   * flying, bouncing and being run after (`out`); brought back in its mouth
+   * (`carry`); and dropped at their feet for them to pick up (`drop`).
+   */
+  stage?: FetchStage;
+  /** Fetching: ms since the stage began. */
+  ms?: number;
+  /**
+   * Fetching: where the ball is: in their hand, in its mouth, or loose (in
+   * the air, bouncing, or on the floor) at a point, `z` tiles up.
+   */
+  ball?: 'hand' | 'mouth' | { pos: Point; z: number };
+}
+
+/**
+ * An avatar with a pet this frame, from the avatar's idle step (`IdleStep.pet`):
+ * on the way over, patting it, or playing with it.
+ */
+export interface PetCompany {
+  pet: string;
+  /** The avatar's figure. */
+  avatar: string;
+  /** Where the avatar is. */
+  pos: Point;
+  /** Patting it, or playing with it, once they are there. */
+  act: 'pat' | 'play';
+  /** Arrived beside the pet: holding the step, not walking to it. */
+  there: boolean;
+  /** What the avatar faces: in a game the pet keeps to that side of them, in view. */
+  toward: Point;
+}
+
+/**
+ * Chasing the feather on a wand, how near and how far in front of them the
+ * cat dashes, in tiles (under where the feather dances), and how wide a fan
+ * it keeps to, radians.
+ */
+const ROMP_NEAR = 0.5;
+const ROMP_FAR = 0.9;
+const ROMP_FAN = 1.2;
+/** Under the feather, the cat swipes up at it or pounces on it. */
+const WAND_ACTS: readonly PetView['act'][] = ['bat', 'play', 'bat', 'play', 'bat'];
+/** Fetch: how far they throw the ball, in tiles, and how wide a fan in front of them. */
+const THROW_NEAR = 2;
+const THROW_FAR = 3.6;
+const THROW_FAN = 1.1;
+/** How high the ball leaves their hand, in tiles. */
+const HAND_Z = 0.5;
+/** How long the ball is in the air: a base, and more for each tile it goes, ms. */
+const FLIGHT_MS = 380;
+const FLIGHT_MS_PER_TILE = 110;
+/** After it lands, how far it bounces on, in tiles, and for how long, ms. */
+const ROLL = 0.35;
+const BOUNCE_MS = 420;
+/** With the ball in hand, how long they tease the dog with it before the throw, ms. */
+const READY_MS: [number, number] = [1300, 2400];
+/** How long the ball lies at their feet before they pick it up, ms. */
+const DROP_MS = 800;
+/** Where the dog waits for a throw, and brings the ball back to: this far in front of them. */
+const FETCH_HOME = 0.95;
+/** Bringing it back, how far ahead of its feet the dog drops it, in tiles. */
+const DROP_AHEAD = 0.3;
+/** The dog runs after a ball a little faster than it trots. */
+const CHASE = 1.15;
 
 /** How fast each pet walks, and runs, in tiles a second. */
 export const PET_SPEED: Record<PetKind, { walk: number; trot: number }> = {
@@ -102,6 +183,37 @@ interface PetMind {
   last: string | null;
 }
 
+/** An avatar it is with (`PetCompany`), and where it has got to in their game. */
+interface Company {
+  avatar: string;
+  /** Where it is dashing to next, round them. */
+  romp: Point | null;
+  /** The pounce it makes there, and until when; 0 until it gets there. */
+  pounce: PetView['act'];
+  until: number;
+  /** They played: once they part it goes off to do something new. */
+  played: boolean;
+  /** In the game this frame: there, and playing. */
+  playing: boolean;
+  /** The dog's game of fetch, once it has started. */
+  fetch: Fetch | null;
+}
+
+/** A game of fetch: where it has got to, and the throw. */
+interface Fetch {
+  stage: FetchStage;
+  /** When the stage began. */
+  since: number;
+  /** Ready: when they throw. */
+  until: number;
+  /** Where the dog waits, and brings it back to. */
+  home: Point;
+  /** The throw: from their hand, where it first lands, and where it comes to rest. */
+  from: Point;
+  land: Point;
+  to: Point;
+}
+
 interface PetBody {
   id: string;
   kind: PetKind;
@@ -121,9 +233,47 @@ interface PetBody {
   petted: Petted | null;
   /** The last reaction it had, never had twice running. */
   lastReaction: PetReaction | null;
+  /** The avatar it is with, if any. */
+  company: Company | null;
 }
 
 const dist = (a: Point, b: Point): number => Math.hypot(a.x - b.x, a.y - b.y);
+
+/** How long a throw is in the air, ms. */
+function flightMs(f: Fetch): number {
+  return FLIGHT_MS + FLIGHT_MS_PER_TILE * dist(f.from, f.land);
+}
+
+/** Where the ball of a game of fetch is: see `PetGame.ball`. */
+function ballOf(f: Fetch, now: number): NonNullable<PetGame['ball']> {
+  switch (f.stage) {
+    case 'ready':
+      return 'hand';
+    case 'carry':
+      return 'mouth';
+    case 'drop':
+      return { pos: { ...f.to }, z: 0 };
+    case 'out': {
+      const t = now - f.since;
+      const fly = flightMs(f);
+      if (t < fly) {
+        // Up in an arc from their hand, and down.
+        const p = t / fly;
+        const arc = 0.35 + 0.12 * dist(f.from, f.land);
+        return {
+          pos: { x: f.from.x + (f.land.x - f.from.x) * p, y: f.from.y + (f.land.y - f.from.y) * p },
+          z: HAND_Z * (1 - p) + 4 * arc * p * (1 - p),
+        };
+      }
+      // A bounce on, and still.
+      const q = Math.min(1, (t - fly) / BOUNCE_MS);
+      return {
+        pos: { x: f.land.x + (f.to.x - f.land.x) * q, y: f.land.y + (f.to.y - f.land.y) * q },
+        z: 0.16 * Math.sin(Math.PI * q),
+      };
+    }
+  }
+}
 
 function unit(dx: number, dy: number, fallback: Point): Point {
   const len = Math.hypot(dx, dy);
@@ -161,6 +311,7 @@ export class PetLife {
         jump: null,
         petted: null,
         lastReaction: null,
+        company: null,
         mind: {
           activity: null,
           steps: [],
@@ -175,16 +326,25 @@ export class PetLife {
 
   /**
    * One frame: every pet moves on, and is reported. `claimed` is every spot
-   * an avatar is at or headed for, which no pet plans to go to.
+   * an avatar is at or headed for, which no pet plans to go to; `company`,
+   * the avatars coming to see a pet, or with one.
    */
   frame(
     now: number,
     dtMs: number,
     avatars: readonly PetAvatar[],
-    claimed: readonly Point[]
+    claimed: readonly Point[],
+    company: readonly PetCompany[] = []
   ): PetView[] {
     for (const pet of this.pets) {
-      this.tick(pet, now, dtMs, avatars, claimed);
+      this.tick(
+        pet,
+        now,
+        dtMs,
+        avatars,
+        claimed,
+        company.find((c) => c.pet === pet.id)
+      );
     }
     return this.pets.map((pet) => ({
       id: pet.id,
@@ -197,15 +357,39 @@ export class PetLife {
       mood: pet.petted?.reaction.mood,
       phase: now - pet.actSince,
       progress: this.progress(pet, now),
+      game: this.gameOf(pet, now),
     }));
+  }
+
+  /** The game it is in, as reported. */
+  private gameOf(pet: PetBody, now: number): PetGame | undefined {
+    const co = pet.company;
+    if (!co?.playing) {
+      return undefined;
+    }
+    if (pet.kind !== 'dog') {
+      return { kind: 'wand', with: co.avatar };
+    }
+    const f = co.fetch;
+    if (!f) {
+      return { kind: 'fetch', with: co.avatar, stage: 'ready', ms: 0, ball: 'hand' };
+    }
+    return {
+      kind: 'fetch',
+      with: co.avatar,
+      stage: f.stage,
+      ms: now - f.since,
+      ball: ballOf(f, now),
+    };
   }
 
   /**
    * Pet one: it stops and reacts, picked at random (weighted, never the same
    * way twice running). Not in mid-air, nor while it is still reacting to the
-   * last pat. Returns how it took it, or null if it didn't.
+   * last pat. Patted by an avatar standing at `by`, it turns its side to them,
+   * to have its back stroked. Returns how it took it, or null if it didn't.
    */
-  pat(id: string, now: number): PetReaction | null {
+  pat(id: string, now: number, by?: Point): PetReaction | null {
     const pet = this.pets.find((p) => p.id === id);
     if (!pet || pet.jump || pet.petted) {
       return null;
@@ -225,6 +409,9 @@ export class PetLife {
         reaction = r;
         break;
       }
+    }
+    if (by) {
+      pet.dir = unit(pet.pos.x - by.x, pet.pos.y - by.y, pet.dir);
     }
     pet.petted = { reaction, at: now, before: pet.act };
     pet.lastReaction = reaction;
@@ -425,10 +612,28 @@ export class PetLife {
     now: number,
     dtMs: number,
     avatars: readonly PetAvatar[],
-    claimed: readonly Point[]
+    claimed: readonly Point[],
+    company: PetCompany | undefined
   ): void {
+    if (company && pet.mind.heldSince !== null) {
+      // Whatever it was holding waits while it is with them.
+      pet.mind.heldSince += dtMs;
+    }
     if (this.stepJump(pet, now) || this.stepPetted(pet, now)) {
       return;
+    }
+    if (company) {
+      this.tickCompany(pet, company, now, dtMs);
+      return;
+    }
+    if (pet.company) {
+      // They have gone. After a game it goes off to do something new; after
+      // a pat in passing, it carries on where it was.
+      if (pet.company.played) {
+        this.finish(pet, now);
+      }
+      pet.company = null;
+      this.setAct(pet, 'stand', now);
     }
     const mind = pet.mind;
     if (mind.steps.length === 0 && now >= mind.restUntil) {
@@ -487,6 +692,215 @@ export class PetLife {
     if (now - mind.heldSince >= step.ms) {
       this.advance(pet, now);
     }
+  }
+
+  /**
+   * With an avatar: it waits where it is for them, looking up at them, takes
+   * its pat (`pat`, from the director), and in a game dashes round them,
+   * pouncing at the toy, a spot at a time.
+   */
+  private tickCompany(pet: PetBody, c: PetCompany, now: number, dtMs: number): void {
+    if (pet.company?.avatar !== c.avatar) {
+      pet.company = {
+        avatar: c.avatar,
+        romp: null,
+        pounce: 'play',
+        until: 0,
+        played: false,
+        playing: false,
+        fetch: null,
+      };
+    }
+    const co = pet.company;
+    co.playing = false;
+    // Up on something: down to them first.
+    if (pet.perch) {
+      const down = pet.perch.base;
+      pet.perch = null;
+      this.startJump(pet, down, 0, now);
+      return;
+    }
+    if (!c.there || c.act !== 'play') {
+      // On their way, or bending down to it: it stays put, looking up at them.
+      pet.target = { ...pet.pos };
+      pet.path = [];
+      pet.pathFor = null;
+      this.faceToward(pet, c.pos);
+      this.setAct(pet, pet.kind === 'dog' ? 'beg' : 'sit', now);
+      return;
+    }
+    co.played = true;
+    co.playing = true;
+    if (pet.kind === 'dog') {
+      this.tickFetch(pet, co, c, now, dtMs);
+      return;
+    }
+    if (!co.romp) {
+      co.romp = this.rompSpot(pet, c.pos, c.toward);
+      co.until = 0;
+    }
+    pet.target = co.romp;
+    if (this.move(pet, dtMs, PET_SPEED[pet.kind].trot * 0.8)) {
+      this.setAct(pet, 'trot', now);
+      return;
+    }
+    if (co.until === 0) {
+      co.pounce = WAND_ACTS[Math.floor(this.rng() * WAND_ACTS.length)] ?? 'bat';
+      co.until = now + between(this.rng, 900, 1900);
+    }
+    this.faceToward(pet, c.pos);
+    this.setAct(pet, co.pounce, now);
+    if (now >= co.until) {
+      co.romp = null;
+    }
+  }
+
+  /**
+   * Fetch: it waits in front of them, sat up, while they tease it with the
+   * ball; dashes after it once it is thrown; brings it back in its mouth;
+   * and drops it at their feet, wagging, for them to throw again.
+   */
+  private tickFetch(pet: PetBody, co: Company, c: PetCompany, now: number, dtMs: number): void {
+    if (!co.fetch) {
+      const home = this.fetchHome(pet, c);
+      co.fetch = {
+        stage: 'ready',
+        since: now,
+        until: now + between(this.rng, READY_MS[0], READY_MS[1]),
+        home,
+        from: home,
+        land: home,
+        to: home,
+      };
+    }
+    const f = co.fetch;
+    const trot = PET_SPEED.dog.trot;
+    const stage = (to: FetchStage): void => {
+      f.stage = to;
+      f.since = now;
+    };
+    switch (f.stage) {
+      case 'ready': {
+        pet.target = f.home;
+        if (this.move(pet, dtMs, trot)) {
+          this.setAct(pet, 'trot', now);
+          return;
+        }
+        this.faceToward(pet, c.pos);
+        this.setAct(pet, 'beg', now);
+        if (now < f.until) {
+          return;
+        }
+        const to = this.throwSpot(c);
+        if (!to) {
+          // Nowhere clear to throw it: a little longer teasing.
+          f.until = now + 600;
+          return;
+        }
+        const ahead = unit(to.x - c.pos.x, to.y - c.pos.y, pet.dir);
+        f.from = { x: c.pos.x + ahead.x * 0.2, y: c.pos.y + ahead.y * 0.2 };
+        f.to = to;
+        const d = dist(f.from, to);
+        f.land = {
+          x: f.from.x + ((to.x - f.from.x) * (d - ROLL)) / d,
+          y: f.from.y + ((to.y - f.from.y) * (d - ROLL)) / d,
+        };
+        stage('out');
+        return;
+      }
+      case 'out': {
+        pet.target = f.to;
+        if (this.move(pet, dtMs, trot * CHASE)) {
+          this.setAct(pet, 'trot', now);
+          return;
+        }
+        // There before it has come down: eyes on it.
+        const ball = ballOf(f, now);
+        if (typeof ball === 'object' && (ball.z > 0.01 || now - f.since < flightMs(f))) {
+          this.faceToward(pet, ball.pos);
+          this.setAct(pet, 'stand', now);
+          return;
+        }
+        stage('carry');
+        return;
+      }
+      case 'carry': {
+        pet.target = f.home;
+        if (this.move(pet, dtMs, trot)) {
+          this.setAct(pet, 'trot', now);
+          return;
+        }
+        this.faceToward(pet, c.pos);
+        f.to = {
+          x: pet.pos.x + pet.dir.x * DROP_AHEAD,
+          y: pet.pos.y + pet.dir.y * DROP_AHEAD,
+        };
+        stage('drop');
+        this.setAct(pet, 'wag', now);
+        return;
+      }
+      case 'drop': {
+        this.faceToward(pet, c.pos);
+        this.setAct(pet, 'wag', now);
+        if (now - f.since >= DROP_MS) {
+          stage('ready');
+          f.until = now + between(this.rng, READY_MS[0], READY_MS[1]);
+        }
+      }
+    }
+  }
+
+  /** Where the dog waits for a throw: clear floor just in front of them. */
+  private fetchHome(pet: PetBody, c: PetCompany): Point {
+    const ahead = unit(c.toward.x - c.pos.x, c.toward.y - c.pos.y, pet.dir);
+    const home = {
+      x: Math.round((c.pos.x + ahead.x * FETCH_HOME) * 100) / 100,
+      y: Math.round((c.pos.y + ahead.y * FETCH_HOME) * 100) / 100,
+    };
+    return isWalkable(home) ? home : { ...pet.pos };
+  }
+
+  /**
+   * Where a ball can be thrown to: clear floor out in front of them, the
+   * way they face, with clear floor all the way there.
+   */
+  private throwSpot(c: PetCompany): Point | null {
+    const ahead = Math.atan2(c.toward.y - c.pos.y, c.toward.x - c.pos.x);
+    for (let tries = 0; tries < 16; tries++) {
+      const a = ahead + (this.rng() - 0.5) * THROW_FAN;
+      const r = THROW_NEAR + this.rng() * (THROW_FAR - THROW_NEAR);
+      const to = {
+        x: Math.round((c.pos.x + Math.cos(a) * r) * 100) / 100,
+        y: Math.round((c.pos.y + Math.sin(a) * r) * 100) / 100,
+      };
+      let clear = true;
+      for (let k = 1; k <= 12 && clear; k++) {
+        const q = (k / 12) * r;
+        clear = isWalkable({ x: c.pos.x + Math.cos(a) * q, y: c.pos.y + Math.sin(a) * q });
+      }
+      if (clear) {
+        return to;
+      }
+    }
+    return null;
+  }
+
+  /** Somewhere on clear floor in front of an avatar, the way it faces, to dash to in a game. */
+  private rompSpot(pet: PetBody, around: Point, toward: Point): Point {
+    const ahead = Math.atan2(toward.y - around.y, toward.x - around.x);
+    for (let tries = 0; tries < 12; tries++) {
+      const a = ahead + (this.rng() - 0.5) * ROMP_FAN;
+      const r = ROMP_NEAR + this.rng() * (ROMP_FAR - ROMP_NEAR);
+      const p = {
+        x: Math.round((around.x + Math.cos(a) * r) * 100) / 100,
+        y: Math.round((around.y + Math.sin(a) * r) * 100) / 100,
+      };
+      // Somewhere new, not just a step from where it is.
+      if (isWalkable(p) && dist(p, pet.pos) > 0.5) {
+        return p;
+      }
+    }
+    return { ...pet.pos };
   }
 
   private advance(pet: PetBody, now: number): void {

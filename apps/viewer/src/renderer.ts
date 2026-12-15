@@ -250,6 +250,10 @@ interface Standing {
   outline?: Box3;
 }
 
+/** The dog's tennis ball, in sheet pixels, and its colours (as the dog's own, in pet.ts). */
+const BALL_R = 2.3;
+const BALL = { fill: '#d8ec55', line: '#6f7d1b', seam: '#ffffff' };
+
 /** One of the office pets, drawn among the cast. */
 interface PetSprite {
   root: Container;
@@ -1001,6 +1005,8 @@ export class CartoonRenderer {
   private topLayer = new Container();
   private actors = new Map<string, ActorSprite>();
   private pets = new Map<string, PetSprite>();
+  /** A ball thrown for a pet in a game of fetch, while it is loose, by the pet's id. */
+  private balls = new Map<string, Graphics>();
   private desks: DeskOverlay[] = [];
   private standing: Baked[] = [];
   /** The things hung on the walls, over the sheet and under everything else. */
@@ -2144,6 +2150,21 @@ export class CartoonRenderer {
       const sprite = this.pets.get(pet.id) ?? this.spawnPet(pet);
       this.updatePet(sprite, pet, frame.at, rigResolution);
       cast.push({ node: sprite.root, box: sprite.box, outline: sprite.outline });
+    }
+    for (const pet of frame.pets) {
+      const ball = pet.game?.ball;
+      if (typeof ball === 'object') {
+        cast.push(this.updateBall(pet.id, ball.pos, ball.z));
+      } else {
+        this.balls.get(pet.id)?.destroy();
+        this.balls.delete(pet.id);
+      }
+    }
+    for (const [id, ball] of [...this.balls]) {
+      if (!seenPets.has(id)) {
+        ball.destroy();
+        this.balls.delete(id);
+      }
     }
     for (const [id, sprite] of [...this.pets]) {
       if (!seenPets.has(id)) {
@@ -3806,6 +3827,39 @@ export class CartoonRenderer {
     this.shadows
       .ellipse(sx - 1, sy, size.length * 14 * shrink, size.length * 5 * shrink)
       .fill({ color: styleHex(SHEET.shadow), alpha: SHEET.shadowAlpha });
+  }
+
+  /**
+   * A tennis ball thrown for the dog, loose: in the air (its shadow on the
+   * floor under it), bouncing, or lying on the floor.
+   */
+  private updateBall(id: string, at: { x: number; y: number }, z: number): Standing {
+    let g = this.balls.get(id);
+    if (!g) {
+      g = new Graphics();
+      g.circle(0, -BALL_R, BALL_R)
+        .fill(styleHex(BALL.fill))
+        .stroke({ color: styleHex(BALL.line), width: 0.7 });
+      g.arc(-BALL_R * 1.1, -BALL_R, BALL_R, -0.9, 0.9).stroke({
+        color: styleHex(BALL.seam),
+        width: 0.5,
+      });
+      this.balls.set(id, g);
+      this.actorLayer.addChild(g);
+    }
+    const [x, y] = sheetPoint([at.x, at.y, z], this.yaw);
+    g.position.set(x, y);
+    const [sx, sy] = sheetPoint([at.x, at.y, 0], this.yaw);
+    const shrink = Math.max(0.4, 1 - z);
+    this.shadows
+      .ellipse(sx, sy, BALL_R * 1.3 * shrink, BALL_R * 0.5 * shrink)
+      .fill({ color: styleHex(SHEET.shadow), alpha: SHEET.shadowAlpha });
+    const r = 0.07;
+    const box: Box3 = [
+      [at.x - r, at.y - r, z],
+      [at.x + r, at.y + r, z + r * 2],
+    ];
+    return { node: g, box, outline: box };
   }
 
   /** A character's flat blue shadow, on the floor layer under everyone. */
