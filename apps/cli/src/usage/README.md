@@ -86,13 +86,31 @@ December 2026.
 - **Kept for good.** A deleted transcript keeps its rows. Nothing here is thrown away on an upgrade:
   a month file of another shape (`SCHEMA` in `cache.ts`) is passed over, which would lose the
   history of deleted sessions, so a change to the shape must come with a way to read the old one.
+- **The first read goes oldest first, and keeps as it goes.** With no cache (the first run after an
+  upgrade) every transcript on disk is read, in the order the files were made: that is what puts a
+  copied response under the session that made it, at no extra cost. Each month's sessions are kept
+  as soon as they are read (and every `CHECKPOINT_MS`, 30 seconds, within a long month), and the
+  fingerprints of every month but the one being read and this one are let go of from memory once
+  kept, so a stopped read picks up where it got to and memory stays at about a month's worth.
+  Reading newest first was weighed and turned down: a fork would be read before what it copied, so
+  copies would have to be held back and settled at the end, kept on disk meanwhile, and leaned on
+  file creation times; this month's figures arriving last is the price.
+- **A long read reports as it goes.** A report waits up to `REPORT_WAIT_MS` (a second) for a read;
+  a longer one answers with what is counted so far and `loading`: bytes read of bytes to read, and
+  `through`, the moment before which every response is counted (the creation time of the next file
+  to read: its own responses come after, and copies are of ones counted already). The board shows
+  how far it has got rather than today's figures, which come last; the ledger shows the history so
+  far, whole up to `through`.
+- **Rows before fingerprints.** A save writes the month files, then the fingerprint files: a crash
+  between the two can at worst count a later copy again, never leave a response uncounted.
 - **Old transcripts are looked at less often.** A refresh looks only at transcripts that changed
   within `RECENT_MS` (an hour), and under sessions that did; every transcript is looked at on a full
   scan every `FULL_SCAN_MS` (10 minutes) and on the first refresh after a start.
 
 ## Measured
 
-On the data above: a first read with no cache takes 10 s, a restart from the cache 60 ms, and a
-report from what is in memory 20 ms. The cache is 1.3 MB: 3.8K rows and 97K fingerprints (0.8 MB).
+On the data above: a first read with no cache takes 11 s (peak heap about 55 MB), a restart from
+the cache 60 ms, and a report from what is in memory 20 ms. A first read stopped after 6 s and run
+again finished with the same total, to the cent, as one never stopped. The cache is 1.3 MB: 3.8K rows and 97K fingerprints (0.8 MB).
 A count from the cache matches a count from scratch exactly, and matches a count of every distinct
 response key across all transcripts.

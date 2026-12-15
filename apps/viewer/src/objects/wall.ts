@@ -17,7 +17,7 @@ import { FONT, INK, Iso, Paint, V3, ellipse, lift, plane, roundRect } from '../k
 import { ACCENT, MAT, PAL, SHEET, mix } from '../kit/palette';
 import { NOON, Sky } from '../sky';
 import { drawSkyline, skyColors } from './skyline';
-import { tally } from './tally';
+import { progressBar, tally } from './tally';
 import { OfficeObject, PieceState, box3, flag, frac } from './types';
 
 /**
@@ -58,6 +58,12 @@ export function loadingStep(state?: PieceState): number {
 /** Whether a board is waiting on its first report: the office says so in its state. */
 export const isLoading = (state?: PieceState): boolean => state?.loading !== undefined;
 
+/** How far a long read has got (0..1), when the office says: null while it cannot tell. */
+export function readProgress(state?: PieceState): number | null {
+  const p = state?.progress;
+  return typeof p === 'number' && Number.isFinite(p) ? Math.min(1, Math.max(0, p)) : null;
+}
+
 /**
  * A card of paper taped to a board, a touch crooked, saying what the board
  * is waiting on over the tally being counted under it (`tally.ts`).
@@ -95,6 +101,13 @@ function readingCard(
   k.fill(tape, MAT.mustard.l, 0.75);
   const yy = y + 0.002;
   marker(k, [mid, z1 - 0.2], yy, words, 0.1, MAT.graphite.d, 'center');
+  const progress = readProgress(state);
+  if (progress !== null) {
+    // Once the read can say how far it has got, a bar in place of the tally.
+    const zm = (z0 + z1 - 0.2) / 2;
+    progressBar(k, x0 + 0.16, x1 - 0.16, zm - 0.07, zm + 0.05, yy, progress, '#2f5fb0');
+    return;
+  }
   const h = Math.min(0.34, z1 - z0 - 0.42);
   tally(k, mid - h * 0.42, z0 + 0.1, yy, h, loadingStep(state), '#2f5fb0');
 }

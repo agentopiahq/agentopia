@@ -117,3 +117,74 @@ export function tally(
     }
   });
 }
+
+/**
+ * How far a long read has got, as a bar drawn in marker: an outline, and
+ * hatching up to `fraction` of it, on a board's face at depth `y`.
+ */
+export function progressBar(
+  k: Iso,
+  x0: number,
+  x1: number,
+  z0: number,
+  z1: number,
+  y: number,
+  fraction: number,
+  color: string = MAT.graphite.d
+): void {
+  const f = Math.min(1, Math.max(0, fraction));
+  const h = z1 - z0;
+  const width = Math.max(1.2, h * k.unit * 0.09);
+  // A hand-drawn box, the corners overshooting a touch.
+  k.line(
+    [
+      [x0 - h * 0.08, y, z0 + h * 0.04],
+      [x1 + h * 0.06, y, z0 - h * 0.03],
+    ],
+    width,
+    false,
+    color
+  );
+  k.line(
+    [
+      [x1, y, z0 - h * 0.1],
+      [x1 + h * 0.02, y, z1 + h * 0.08],
+    ],
+    width,
+    false,
+    color
+  );
+  k.line(
+    [
+      [x1 + h * 0.08, y, z1 + h * 0.02],
+      [x0 - h * 0.05, y, z1 - h * 0.03],
+    ],
+    width,
+    false,
+    color
+  );
+  k.line(
+    [
+      [x0, y, z1 + h * 0.09],
+      [x0 + h * 0.03, y, z0 - h * 0.08],
+    ],
+    width,
+    false,
+    color
+  );
+  // Hatching, slanted, up to where the read has got.
+  const end = x0 + (x1 - x0) * f;
+  const gap = h * 0.42;
+  for (let x = x0 + gap * 0.4; x < end; x += gap) {
+    const top = Math.min(end, x + h * 0.55);
+    k.line(
+      [
+        [x, y, z0 + h * 0.14],
+        [top, y, z0 + h * 0.14 + ((top - x) / (h * 0.55)) * h * 0.72],
+      ],
+      width * 0.9,
+      false,
+      color
+    );
+  }
+}

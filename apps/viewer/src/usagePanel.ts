@@ -2,8 +2,8 @@ import type { UsagePeriod, UsageProjectRow, UsageReport, UsageRow } from '@agent
 
 import { FONT } from './kit/iso';
 import { MAT, SHEET } from './kit/palette';
-import { loadingDoodle } from './loadingDoodle';
-import { UsageDimension, UsageView, money, tokens } from './usage';
+import { loadingDoodle, setDoodleProgress } from './loadingDoodle';
+import { UsageDimension, UsageView, money, readProgressOf, tokens } from './usage';
 
 /**
  * The usage ledger: what opens when the usage board on the wall is clicked.
@@ -272,11 +272,16 @@ export class UsagePanel {
       this.body.innerHTML = `<p style="font:400 22px/1.4 ${HAND};color:${SHEET.lead};margin:24px 0;">${note}</p>`;
       return;
     }
-    const period = periods.find((p) => p.key === this.picked) ?? periods[periods.length - 1];
+    // During a long read the newest periods come last: open on the newest with anything in it.
+    const newest = this.report.loading
+      ? ([...periods].reverse().find((p) => p.cost > 0) ?? periods[periods.length - 1])
+      : periods[periods.length - 1];
+    const period = periods.find((p) => p.key === this.picked) ?? newest;
     // A redraw (a project opened, a bar picked, a fresh report) keeps the
     // reader where they were scrolled to; only opening the ledger starts at the top.
     const top = this.body.scrollTop;
     this.body.replaceChildren(
+      ...(this.report.loading ? [this.stillReading(this.report)] : []),
       this.chart(periods, period),
       this.summary(period),
       this.breakdowns(period)
@@ -301,6 +306,29 @@ export class UsagePanel {
         : '');
     this.body.appendChild(foot);
     this.body.scrollTop = top;
+  }
+
+  /**
+   * Over a long read's report so far (the first after an upgrade, oldest
+   * sessions first): how far it has got, and up to when the figures are whole.
+   */
+  private stillReading(report: UsageReport): HTMLElement {
+    const progress = readProgressOf(report);
+    const box = document.createElement('div');
+    css(
+      box,
+      'display:flex;align-items:center;gap:18px;margin:0 0 14px;padding:10px 16px;' +
+        `background:#fffdf4;border:1px dashed ${SHEET.lead};`
+    );
+    const doodle = loadingDoodle('', MAT.cobalt.d, 30);
+    setDoodleProgress(doodle, progress?.fraction ?? 0);
+    const words = document.createElement('div');
+    css(words, `font:400 18px/1.4 ${HAND};color:${SHEET.ink};`);
+    words.textContent = progress?.note
+      ? `Still adding up your history, oldest first: the figures are whole ${progress.note}, and fill in after it as the read gets on.`
+      : 'Still adding up your history, oldest first: the figures fill in as the read gets on.';
+    box.append(doodle, words);
+    return box;
   }
 
   /**

@@ -2,9 +2,9 @@ import { INK, Iso, V3 } from '../kit/iso';
 import { MAT, SHEET, mix } from '../kit/palette';
 import { plain } from '../styles/context';
 import { SAMPLE_GLANCE, UsageBoardState, UsageGlance, money, tokens } from '../usage';
-import { tally } from './tally';
+import { progressBar, tally } from './tally';
 import { OfficeObject, PieceState, box3 } from './types';
-import { glare, loadingStep, marker } from './wall';
+import { glare, loadingStep, marker, readProgress } from './wall';
 
 /**
  * The usage board: a whiteboard hung over the print corner where the office
@@ -175,7 +175,19 @@ export const usageBoard: OfficeObject = {
             } else {
               marker(k, [x0 + 0.16, z1 - 0.6], yy, 'no usage here', 0.12, SHEET.lead);
             }
-            chart(k, glance, yy);
+            const progress = usage === 'reading' ? readProgress(state) : null;
+            if (progress === null) {
+              chart(k, glance, yy);
+            } else {
+              // A long read (the first after an upgrade): how far it has got, where the chart goes.
+              const note = typeof state?.progressNote === 'string' ? state.progressNote : '';
+              const mid = USAGE_BOARD.z0 + 0.56;
+              marker(k, [-0.08, mid + 0.18], yy, `${Math.floor(progress * 100)}% read`, 0.1, BLUE);
+              progressBar(k, -0.06, 0.96, mid - 0.06, mid + 0.06, yy, progress, BLUE);
+              if (note) {
+                marker(k, [-0.08, mid - 0.28], yy, `counted ${note}`, 0.075, MAT.graphite.d);
+              }
+            }
             if (glance) {
               notes(k, glance, yy + 0.002);
             }

@@ -76,6 +76,36 @@ export function loadingDoodle(caption: string, color: string, size = 56): HTMLDi
   const words = document.createElement('div');
   words.textContent = caption;
   words.style.cssText = `font:700 20px/1.3 ${FONT.hand};color:${SHEET.lead};text-align:center;`;
-  wrap.append(svg, words);
+  // How far a long read has got, once it can say (`setDoodleProgress`).
+  const bar = document.createElement('div');
+  bar.dataset.doodle = 'bar';
+  bar.style.cssText =
+    `display:none;position:relative;width:${Math.round(size * 3)}px;height:14px;` +
+    `border:2.5px solid ${color};border-radius:4px 3px 5px 3px;transform:rotate(-0.6deg);`;
+  const fill = document.createElement('div');
+  fill.style.cssText =
+    'position:absolute;left:2px;top:2px;bottom:2px;width:0;' +
+    `background:repeating-linear-gradient(-60deg,${color} 0 2.5px,transparent 2.5px 7px);`;
+  bar.appendChild(fill);
+  const note = document.createElement('div');
+  note.dataset.doodle = 'note';
+  note.style.cssText = `display:none;font:400 16px/1.3 ${FONT.hand};color:${SHEET.lead};`;
+  wrap.append(svg, words, bar, note);
   return wrap;
+}
+
+/** Show how far a long read has got under a doodle (`fraction` 0..1, and a word on it), or hide it (null). */
+export function setDoodleProgress(doodle: HTMLElement, fraction: number | null, words = ''): void {
+  const bar = doodle.querySelector<HTMLElement>('[data-doodle="bar"]');
+  const note = doodle.querySelector<HTMLElement>('[data-doodle="note"]');
+  if (!bar || !note) {
+    return;
+  }
+  bar.style.display = fraction === null ? 'none' : 'block';
+  const f = Math.min(1, Math.max(0, fraction ?? 0));
+  (bar.firstElementChild as HTMLElement).style.width = `calc(${(f * 100).toFixed(1)}% - 4px)`;
+  const text =
+    fraction === null ? '' : [`${Math.floor(f * 100)}% read`, words].filter(Boolean).join(' · ');
+  note.textContent = text;
+  note.style.display = text ? 'block' : 'none';
 }

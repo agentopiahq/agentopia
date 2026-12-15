@@ -23,10 +23,32 @@ export interface UsageGlance {
 
 /**
  * What the board is told: its numbers, `reading` while the first report is
- * on its way, `none` where the page has no usage source (a replay of a
- * file, the marketing site's demo has a glance of its own).
+ * on its way (or is a long read's so far), `none` where the page has no
+ * usage source (a replay of a file, the marketing site's demo has a glance
+ * of its own).
  */
 export type UsageBoardState = UsageGlance | 'reading' | 'none';
+
+/** How far a long read has got, as the boards show it: a fraction, and what is counted in full. */
+export interface ReadProgress {
+  fraction: number;
+  /** `through Oct 14`, or empty while nothing is yet. */
+  note: string;
+}
+
+/** A report's read so far, if it is one from a long read. */
+export function readProgressOf(report: UsageReport): ReadProgress | null {
+  const loading = report.loading;
+  if (!loading) {
+    return null;
+  }
+  const fraction = loading.total > 0 ? Math.min(1, loading.done / loading.total) : 0;
+  const through =
+    loading.through === undefined
+      ? ''
+      : `through ${new Date(loading.through).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}`;
+  return { fraction, note: through };
+}
 
 const WEEKDAYS = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
 
@@ -104,6 +126,8 @@ export const rowsOf = (period: UsagePeriod, by: UsageDimension): UsageRow[] => p
 
 /** How long the page waits between reports: the server reads only what is new. */
 export const USAGE_POLL_MS = 60_000;
+/** How long it waits while the server is still on a long read, to show it getting on. */
+export const USAGE_READING_POLL_MS = 1_000;
 
 /**
  * Ask the office server for usage now and every `USAGE_POLL_MS`, handing
@@ -118,6 +142,7 @@ export function pollUsage(
   let stopped = false;
   let timer: ReturnType<typeof setTimeout> | null = null;
   const tick = async (): Promise<void> => {
+    let reading = false;
     try {
       const res = await fetch(url, { cache: 'no-store' });
       if (res.status === 404) {
@@ -125,13 +150,15 @@ export function pollUsage(
         return;
       }
       if (res.ok) {
-        onReport((await res.json()) as UsageReport);
+        const report = (await res.json()) as UsageReport;
+        reading = Boolean(report.loading);
+        onReport(report);
       }
     } catch {
       // The server went away: try again on the next tick.
     }
     if (!stopped) {
-      timer = setTimeout(() => void tick(), USAGE_POLL_MS);
+      timer = setTimeout(() => void tick(), reading ? USAGE_READING_POLL_MS : USAGE_POLL_MS);
     }
   };
   void tick();

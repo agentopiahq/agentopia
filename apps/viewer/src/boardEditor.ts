@@ -15,7 +15,7 @@ import {
 } from './board';
 import { FONT } from './kit/iso';
 import { MAT, SHEET } from './kit/palette';
-import { loadingDoodle } from './loadingDoodle';
+import { loadingDoodle, setDoodleProgress } from './loadingDoodle';
 
 /**
  * The session board, up close. A click on the board in the office opens it
@@ -89,6 +89,7 @@ export class BoardEditor {
   private sessions: SessionBoardReport = emptySessionBoard(0);
   /** Shown over the columns while the sessions are still being read. */
   private readonly reading: HTMLDivElement;
+  private readonly readingDoodle: HTMLDivElement;
   private isReading = false;
   private tool: Tool = 'notes';
   private inkDirty = false;
@@ -194,7 +195,8 @@ export class BoardEditor {
       `position:absolute;top:-12px;left:50%;width:96px;height:26px;margin-left:-48px;` +
         `background:${MAT.mustard.l};opacity:0.8;transform:rotate(2deg);`
     );
-    this.reading.append(tape, loadingDoodle('reading sessions…', MARKERS.blue, 64));
+    this.readingDoodle = loadingDoodle('reading sessions…', MARKERS.blue, 64);
+    this.reading.append(tape, this.readingDoodle);
     this.board.appendChild(this.reading);
 
     // The chart of sessions a day, where the room's board has it, and a tab to rub it out.
@@ -263,10 +265,15 @@ export class BoardEditor {
     return this.overlay.style.display !== 'none';
   }
 
-  open(content: BoardContent, sessions: SessionBoardReport, reading = false): void {
+  open(
+    content: BoardContent,
+    sessions: SessionBoardReport,
+    reading = false,
+    progress: number | null = null
+  ): void {
     this.overlay.style.display = 'flex';
     this.sessions = sessions;
-    this.showReading(reading);
+    this.showReading(reading, progress);
     this.load(content, false);
     this.setTool('notes');
     this.fit();
@@ -286,9 +293,9 @@ export class BoardEditor {
   }
 
   /** The sessions moved (or are still being read): their notes follow, wherever the board is open. */
-  setSessions(sessions: SessionBoardReport, reading = false): void {
+  setSessions(sessions: SessionBoardReport, reading = false, progress: number | null = null): void {
     this.sessions = sessions;
-    this.showReading(reading);
+    this.showReading(reading, progress);
     if (this.isOpen) {
       this.renderNotes();
       this.renderChart();
@@ -296,9 +303,10 @@ export class BoardEditor {
   }
 
   /** The card saying the sessions are still being read, in place of the chart, or neither. */
-  private showReading(reading: boolean): void {
+  private showReading(reading: boolean, progress: number | null = null): void {
     this.isReading = reading;
     this.reading.style.display = reading ? 'flex' : 'none';
+    setDoodleProgress(this.readingDoodle, reading ? progress : null);
   }
 
   /** Show a board; `announce` hands it to the office too (a wipe, a reset). */
