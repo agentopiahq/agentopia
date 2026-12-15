@@ -74,6 +74,12 @@ export const BOARD_SAVE_MS = 30_000;
 /** A report waits this long for the board to be read; a longer read reports what it has so far. */
 export const BOARD_WAIT_MS = 1_000;
 
+/** The board shows the sessions written within this long: older recordings are never read. */
+export const BOARD_WINDOW_MS = 90 * 24 * 60 * 60 * 1000;
+
+/** A recording last seen older than the window is looked at again (in case it was resumed) this often. */
+export const BOARD_FULL_SCAN_MS = 10 * 60_000;
+
 /** Bump when what a bus reduces to (`BusOnBoard`) changes shape. */
 const BOARD_SCHEMA = 2;
 
@@ -153,6 +159,11 @@ async function writeKept(path: string, data: unknown): Promise<void> {
  * Buses are read newest first and each month is kept as soon as it is read,
  * and a report that comes during a long read (the first after an upgrade)
  * says how far it has got and shows what is read so far.
+ *
+ * Only the sessions written within `windowMs` (three months) are on the
+ * board, so however many recordings pile up, only those are read: an older
+ * one is stat'd once, then only on a full scan every `BOARD_FULL_SCAN_MS` in
+ * case it was resumed, and only the month files of the window are loaded.
  */
 export class RecordedBoard implements BoardSource {
   private readonly cache = new Map<string, Cached>();
@@ -168,6 +179,11 @@ export class RecordedBoard implements BoardSource {
   /** Every bus there was when last listed. */
   private present: string[] = [];
   private reading: { done: number; total: number } | null = null;
+  /** Recordings last seen older than the window, by id: their mtime then. */
+  private readonly outside = new Map<string, number>();
+  private scannedAt = -Infinity;
+  /** The oldest month kept in memory (the window's when first loaded): older files are never opened. */
+  private firstMonth = '';
 
   /**
    * `archives`: where each harness's app says which conversations were archived;
@@ -176,7 +192,8 @@ export class RecordedBoard implements BoardSource {
   constructor(
     private readonly archives: ArchiveSource[] = [new ClaudeDesktopArchive()],
     private readonly cacheDir: string | null = boardCacheDir(),
-    private readonly waitMs = BOARD_WAIT_MS
+    private readonly waitMs = BOARD_WAIT_MS,
+    private readonly windowMs = BOARD_WINDOW_MS
   ) {}
 
   /** Two asks at once share one read. */
@@ -199,12 +216,13 @@ export class RecordedBoard implements BoardSource {
         entries.push(archived ? { ...read.entry, archived } : read.entry);
       }
     }
-    const board = sessionBoard(entries, now);
+    const board = { ...sessionBoard(entries, now), since: now - this.windowMs };
     return this.reading ? { ...board, loading: { ...this.reading } } : board;
   }
 
   private async build(now: number): Promise<void> {
-    await this.load();
+    const since = now - this.windowMs;
+    await this.load(since);
     await Promise.all(this.archives.map((archive) => archive.refresh()));
     let ids: string[];
     try {
@@ -212,21 +230,37 @@ export class RecordedBoard implements BoardSource {
     } catch {
       ids = [];
     }
+    // A full scan looks at every recording; a quick one skips those seen
+    // older than the window, as they mostly stay that way.
+    const full = now - this.scannedAt >= BOARD_FULL_SCAN_MS;
+    if (full) {
+      this.scannedAt = now;
+    }
+    const wanted = full ? ids : ids.filter((id) => !this.outside.has(id));
     const listed: Array<{ id: string; st: Stats }> = [];
-    for (let i = 0; i < ids.length; i += STAT_BATCH) {
-      const batch = ids.slice(i, i + STAT_BATCH);
+    for (let i = 0; i < wanted.length; i += STAT_BATCH) {
+      const batch = wanted.slice(i, i + STAT_BATCH);
       const stats = await Promise.all(batch.map((id) => stat(busPath(id)).catch(() => null)));
       stats.forEach((st, j) => {
-        if (st) {
-          listed.push({ id: batch[j], st });
+        const id = batch[j];
+        if (st && st.mtimeMs < since) {
+          this.outside.set(id, st.mtimeMs);
+        } else if (st) {
+          this.outside.delete(id);
+          listed.push({ id, st });
         }
       });
     }
     // A deleted session is forgotten.
-    const present = new Set(listed.map((l) => l.id));
+    const all = new Set(ids);
     for (const id of [...this.cache.keys()]) {
-      if (!present.has(id)) {
+      if (!all.has(id)) {
         this.forget(id);
+      }
+    }
+    for (const id of [...this.outside.keys()]) {
+      if (!all.has(id)) {
+        this.outside.delete(id);
       }
     }
     this.present = listed.map((l) => l.id);
@@ -241,7 +275,10 @@ export class RecordedBoard implements BoardSource {
     this.reading = reading;
     let month: string | undefined;
     for (const { id, st } of pending) {
-      const m = utcMonth(born(st));
+      // Kept by the month it began, or with the window's first month if it
+      // began before (its own month's file is never opened, so never written).
+      const began = utcMonth(born(st));
+      const m = began < this.firstMonth ? this.firstMonth : began;
       if (month !== undefined && m !== month) {
         // Each month is kept as soon as it is read.
         await this.keep();
@@ -262,12 +299,15 @@ export class RecordedBoard implements BoardSource {
     this.months.delete(id);
   }
 
-  private async load(): Promise<void> {
-    if (this.loaded || !this.cacheDir) {
-      this.loaded = true;
+  private async load(since: number): Promise<void> {
+    if (this.loaded) {
       return;
     }
     this.loaded = true;
+    this.firstMonth = utcMonth(since);
+    if (!this.cacheDir) {
+      return;
+    }
     let names: string[];
     try {
       names = await readdir(this.cacheDir);
@@ -277,7 +317,11 @@ export class RecordedBoard implements BoardSource {
     }
     for (const name of names) {
       const month = MONTH_FILE.exec(name)?.[1];
-      const file = month ? await readKept<BoardMonthFile>(join(this.cacheDir, name)) : null;
+      // Months before the window are left on disk, unread.
+      const file =
+        month && month >= this.firstMonth
+          ? await readKept<BoardMonthFile>(join(this.cacheDir, name))
+          : null;
       for (const [id, cached] of Object.entries(file?.buses ?? {})) {
         if (month && isCached(cached)) {
           this.cache.set(id, cached);

@@ -139,6 +139,9 @@ export function normalizeSessionBoard(raw: unknown, now: number): SessionBoardRe
     board.days = r.days.map(count);
   }
   board.at = count(r.at) || now;
+  if (typeof r.since === 'number' && Number.isFinite(r.since)) {
+    board.since = r.since;
+  }
   const loading = r.loading as Record<string, unknown> | undefined;
   if (loading && typeof loading === 'object') {
     board.loading = { done: count(loading.done), total: count(loading.total) };

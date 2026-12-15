@@ -90,6 +90,7 @@ export class BoardEditor {
   /** Shown over the columns while the sessions are still being read. */
   private readonly reading: HTMLDivElement;
   private readonly readingDoodle: HTMLDivElement;
+  private readonly since = document.createElement('div');
   private isReading = false;
   private tool: Tool = 'notes';
   private inkDirty = false;
@@ -146,6 +147,13 @@ export class BoardEditor {
       this.changed();
     });
     this.board.append(this.title, this.tag);
+    // How far back the sessions go, under the title.
+    css(
+      this.since,
+      `position:absolute;top:52px;left:${MARGIN + 8}px;font:400 15px/1.2 ${FONT.hand};` +
+        `color:${SHEET.lead};pointer-events:none;`
+    );
+    this.board.append(this.since);
 
     // The ruled columns, one a stage.
     const colW = (INK_W - MARGIN * 2) / SESSION_STAGES.length;
@@ -384,6 +392,11 @@ export class BoardEditor {
 
   private renderNotes(): void {
     const now = this.sessions.at;
+    const since = this.sessions.since;
+    this.since.textContent =
+      since === undefined
+        ? ''
+        : `sessions written since ${new Date(since).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}`;
     SESSION_STAGES.forEach((stage, c) => {
       const cards = this.sessions.stages[stage];
       const total = this.sessions.counts[stage];

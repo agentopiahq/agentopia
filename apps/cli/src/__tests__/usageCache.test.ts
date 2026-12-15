@@ -4,6 +4,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  readdirSync,
   rmSync,
   statSync,
   utimesSync,
@@ -12,7 +13,7 @@ import {
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 
-import { RecordedBoard } from '../board';
+import { BOARD_FULL_SCAN_MS, BOARD_WINDOW_MS, RecordedBoard } from '../board';
 import { busPath } from '../paths';
 import { createSession } from '../session';
 import {
@@ -446,6 +447,44 @@ describe('the board kept between runs', () => {
     expect(
       Object.keys(JSON.parse(readFileSync(join(cacheDir, `${month}.json`), 'utf8')).buses).sort()
     ).toEqual([...ids].sort());
+  });
+
+  it('reads only the sessions written within its window, and an old one again once resumed', async () => {
+    const write = (msg: string): string => {
+      const { id } = createSession('claude', []);
+      appendFileSync(
+        busPath(id),
+        `${JSON.stringify({ ts: Date.now(), ev: 'UserPromptSubmit', sid: msg, msg })}\n`
+      );
+      return id;
+    };
+    write('Fix the login bug');
+    const old = write('Tidy the old tests');
+    const now = Date.now();
+    const longAgo = (now - BOARD_WINDOW_MS - 24 * 60 * 60 * 1000) / 1000;
+    utimesSync(busPath(old), longAgo, longAgo);
+    const cacheDir = join(dir, 'cache', 'board');
+    const board = new RecordedBoard([], cacheDir, 0);
+    const names = async (at: number): Promise<Array<string | undefined>> => {
+      let report = await board.report(at);
+      while (report.loading) {
+        report = await board.report(at);
+      }
+      expect(report.since).toBe(at - BOARD_WINDOW_MS);
+      return Object.values(report.stages).flatMap((cards) => cards.map((c) => c.name));
+    };
+    expect(await names(now)).toEqual(['Fix the login bug']);
+    const kept = readdirSync(cacheDir)
+      .filter((name) => name !== 'archives.json')
+      .flatMap((name) => Object.keys(JSON.parse(readFileSync(join(cacheDir, name), 'utf8')).buses));
+    expect(kept).not.toContain(old);
+
+    // Resumed: it is back on the board at the next full look.
+    appendFileSync(busPath(old), '\n');
+    expect((await names(now + BOARD_FULL_SCAN_MS)).sort()).toEqual([
+      'Fix the login bug',
+      'Tidy the old tests',
+    ]);
   });
 
   it('reads a bus again only once it has changed', async () => {
