@@ -42,9 +42,16 @@ const petIn = (frame: OfficeFrame, id: string): PetView | undefined =>
  * nearer the viewer (toward +x and +y), where a desk or a board would be
  * drawn over it.
  */
-function inView(p: Point): boolean {
+function inView(p: Point, reach = 1.6): boolean {
   return !OBSTACLES.some(
-    (r) => r.x1 > p.x - 0.3 && r.x0 < p.x + 1.6 && r.y1 > p.y - 0.3 && r.y0 < p.y + 1.6
+    (r) => r.x1 > p.x - 0.3 && r.x0 < p.x + reach && r.y1 > p.y - 0.3 && r.y0 < p.y + reach
+  );
+}
+
+/** Nobody standing just in front of a spot, nearer the viewer, to hide it. */
+function unblocked(frame: OfficeFrame, p: Point): boolean {
+  return !frame.actors.some(
+    (a) => a.pos.x + a.pos.y > p.x + p.y && Math.hypot(a.pos.x - p.x, a.pos.y - p.y) < 1.6
   );
 }
 
@@ -63,6 +70,29 @@ function withPet(activity: string, act: 'pat' | 'play', pet: string): Moment['fi
     const seen =
       act === 'pat' || (it && it.pos.x + it.pos.y > (who?.pos.x ?? 0) + (who?.pos.y ?? 0));
     return who && it && seen && inView(it.pos) && inView(who.pos) ? mid(who.pos, it.pos) : null;
+  };
+}
+
+/**
+ * Someone (`you`, or an agent) the moment they throw the ball for the dog,
+ * framed on where it flies, so the run after it and the trot back are in view.
+ */
+function fetching(you: boolean): Moment['find'] {
+  return (frame) => {
+    const who = you
+      ? frame.human
+      : frame.actors.find((a) => a.activity?.id === 'pet-play' && a.activity.fetch);
+    const fetch = who?.activity?.fetch;
+    const ball = petIn(frame, DOG)?.game?.ball;
+    if (!who || fetch?.stage !== 'out' || fetch.ms > 150 || typeof ball !== 'object') {
+      return null;
+    }
+    const dx = ball.pos.x - who.pos.x;
+    const dy = ball.pos.y - who.pos.y;
+    const d = Math.hypot(dx, dy) || 1;
+    const aim = { x: who.pos.x + (dx / d) * 1.3, y: who.pos.y + (dy / d) * 1.3 };
+    // Clear of anything tall in front of them, as far as a screen hides.
+    return inView(who.pos, 2.6) && inView(aim) && unblocked(frame, who.pos) ? aim : null;
   };
 }
 
@@ -91,7 +121,8 @@ function youWith(act: 'pat' | 'play', pet: string): Moment['find'] {
       you.activity.pet === pet &&
       it &&
       inView(it.pos) &&
-      inView(you.pos)
+      inView(you.pos, 2.6) &&
+      unblocked(frame, you.pos)
       ? mid(you.pos, it.pos)
       : null;
   };
@@ -140,12 +171,14 @@ const AGENT_AND_PET: Moment[] = [
     after: 5000,
   },
   {
-    label: 'plays ball with the dog',
+    label: 'plays fetch with the dog',
     idleLife: OFFICE_IDLE_LIFE,
     seeds: SEEDS,
-    find: withPet('pet-play', 'play', DOG),
-    before: 6000,
-    after: 5000,
+    find: fetching(false),
+    zoom: 2.4,
+    still: 350,
+    before: 2500,
+    after: 4500,
   },
   {
     label: 'the cat comes to sit by them',
@@ -231,7 +264,7 @@ const HUMAN_AND_PET: Moment[] = [
   {
     label: 'you pat the dog',
     idleLife: OFFICE_IDLE_LIFE,
-    seeds: SEEDS,
+    seeds: [21, 24, 8, 15],
     find: youWith('pat', DOG),
     after: 4000,
   },
@@ -244,12 +277,15 @@ const HUMAN_AND_PET: Moment[] = [
     after: 5000,
   },
   {
-    label: 'you play ball with the dog',
+    label: 'you play fetch with the dog',
     idleLife: OFFICE_IDLE_LIFE,
-    seeds: SEEDS,
-    find: youWith('play', DOG),
-    before: 6000,
-    after: 5000,
+    // Runs where you play fetch early on, and in the open.
+    seeds: [21, 24, 6, 22],
+    find: fetching(true),
+    zoom: 2.4,
+    still: 350,
+    before: 2500,
+    after: 4500,
   },
 ];
 

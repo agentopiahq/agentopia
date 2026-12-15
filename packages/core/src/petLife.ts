@@ -60,6 +60,32 @@ export interface PetView {
   phase: number;
   /** 0..1 through the step it is holding (or the jump). */
   progress: number;
+  /** In a game with someone: chasing the feather on their wand, or fetching their ball. */
+  game?: PetGame;
+}
+
+/** Where a game of fetch has got to: see `PetGame.stage`. */
+export type FetchStage = 'ready' | 'out' | 'carry' | 'drop';
+
+/** A game a pet is playing with someone (`PetView.game`). */
+export interface PetGame {
+  /** A feather on a wand to chase (the cat), or a ball to fetch (the dog). */
+  kind: 'wand' | 'fetch';
+  /** Who with: their figure (`human` for you). */
+  with: string;
+  /**
+   * Fetching: the ball in their hand, waiting to be thrown (`ready`); thrown,
+   * flying, bouncing and being run after (`out`); brought back in its mouth
+   * (`carry`); and dropped at their feet for them to pick up (`drop`).
+   */
+  stage?: FetchStage;
+  /** Fetching: ms since the stage began. */
+  ms?: number;
+  /**
+   * Fetching: where the ball is: in their hand, in its mouth, or loose (in
+   * the air, bouncing, or on the floor) at a point, `z` tiles up.
+   */
+  ball?: 'hand' | 'mouth' | { pos: Point; z: number };
 }
 
 /**
@@ -80,16 +106,38 @@ export interface PetCompany {
   toward: Point;
 }
 
-/** In a game, how near and how far round the avatar a pet dashes, in tiles. */
-const ROMP_NEAR = 0.75;
-const ROMP_FAR = 1.45;
-/** How wide a fan in front of them it dashes about in, radians. */
-const ROMP_FAN = 1.8;
-/** The pounces a pet makes in a game, between dashes. */
-const PLAY_ACTS: Record<PetKind, readonly PetView['act'][]> = {
-  cat: ['bat', 'play', 'bat', 'play', 'sit'],
-  dog: ['play', 'bounce', 'play', 'wag', 'beg'],
-};
+/**
+ * Chasing the feather on a wand, how near and how far in front of them the
+ * cat dashes, in tiles (under where the feather dances), and how wide a fan
+ * it keeps to, radians.
+ */
+const ROMP_NEAR = 0.5;
+const ROMP_FAR = 0.9;
+const ROMP_FAN = 1.2;
+/** Under the feather, the cat swipes up at it or pounces on it. */
+const WAND_ACTS: readonly PetView['act'][] = ['bat', 'play', 'bat', 'play', 'bat'];
+/** Fetch: how far they throw the ball, in tiles, and how wide a fan in front of them. */
+const THROW_NEAR = 2;
+const THROW_FAR = 3.6;
+const THROW_FAN = 1.1;
+/** How high the ball leaves their hand, in tiles. */
+const HAND_Z = 0.5;
+/** How long the ball is in the air: a base, and more for each tile it goes, ms. */
+const FLIGHT_MS = 380;
+const FLIGHT_MS_PER_TILE = 110;
+/** After it lands, how far it bounces on, in tiles, and for how long, ms. */
+const ROLL = 0.35;
+const BOUNCE_MS = 420;
+/** With the ball in hand, how long they tease the dog with it before the throw, ms. */
+const READY_MS: [number, number] = [1300, 2400];
+/** How long the ball lies at their feet before they pick it up, ms. */
+const DROP_MS = 800;
+/** Where the dog waits for a throw, and brings the ball back to: this far in front of them. */
+const FETCH_HOME = 0.95;
+/** Bringing it back, how far ahead of its feet the dog drops it, in tiles. */
+const DROP_AHEAD = 0.3;
+/** The dog runs after a ball a little faster than it trots. */
+const CHASE = 1.15;
 
 /** How fast each pet walks, and runs, in tiles a second. */
 export const PET_SPEED: Record<PetKind, { walk: number; trot: number }> = {
@@ -145,6 +193,25 @@ interface Company {
   until: number;
   /** They played: once they part it goes off to do something new. */
   played: boolean;
+  /** In the game this frame: there, and playing. */
+  playing: boolean;
+  /** The dog's game of fetch, once it has started. */
+  fetch: Fetch | null;
+}
+
+/** A game of fetch: where it has got to, and the throw. */
+interface Fetch {
+  stage: FetchStage;
+  /** When the stage began. */
+  since: number;
+  /** Ready: when they throw. */
+  until: number;
+  /** Where the dog waits, and brings it back to. */
+  home: Point;
+  /** The throw: from their hand, where it first lands, and where it comes to rest. */
+  from: Point;
+  land: Point;
+  to: Point;
 }
 
 interface PetBody {
@@ -171,6 +238,42 @@ interface PetBody {
 }
 
 const dist = (a: Point, b: Point): number => Math.hypot(a.x - b.x, a.y - b.y);
+
+/** How long a throw is in the air, ms. */
+function flightMs(f: Fetch): number {
+  return FLIGHT_MS + FLIGHT_MS_PER_TILE * dist(f.from, f.land);
+}
+
+/** Where the ball of a game of fetch is: see `PetGame.ball`. */
+function ballOf(f: Fetch, now: number): NonNullable<PetGame['ball']> {
+  switch (f.stage) {
+    case 'ready':
+      return 'hand';
+    case 'carry':
+      return 'mouth';
+    case 'drop':
+      return { pos: { ...f.to }, z: 0 };
+    case 'out': {
+      const t = now - f.since;
+      const fly = flightMs(f);
+      if (t < fly) {
+        // Up in an arc from their hand, and down.
+        const p = t / fly;
+        const arc = 0.35 + 0.12 * dist(f.from, f.land);
+        return {
+          pos: { x: f.from.x + (f.land.x - f.from.x) * p, y: f.from.y + (f.land.y - f.from.y) * p },
+          z: HAND_Z * (1 - p) + 4 * arc * p * (1 - p),
+        };
+      }
+      // A bounce on, and still.
+      const q = Math.min(1, (t - fly) / BOUNCE_MS);
+      return {
+        pos: { x: f.land.x + (f.to.x - f.land.x) * q, y: f.land.y + (f.to.y - f.land.y) * q },
+        z: 0.16 * Math.sin(Math.PI * q),
+      };
+    }
+  }
+}
 
 function unit(dx: number, dy: number, fallback: Point): Point {
   const len = Math.hypot(dx, dy);
@@ -254,7 +357,30 @@ export class PetLife {
       mood: pet.petted?.reaction.mood,
       phase: now - pet.actSince,
       progress: this.progress(pet, now),
+      game: this.gameOf(pet, now),
     }));
+  }
+
+  /** The game it is in, as reported. */
+  private gameOf(pet: PetBody, now: number): PetGame | undefined {
+    const co = pet.company;
+    if (!co?.playing) {
+      return undefined;
+    }
+    if (pet.kind !== 'dog') {
+      return { kind: 'wand', with: co.avatar };
+    }
+    const f = co.fetch;
+    if (!f) {
+      return { kind: 'fetch', with: co.avatar, stage: 'ready', ms: 0, ball: 'hand' };
+    }
+    return {
+      kind: 'fetch',
+      with: co.avatar,
+      stage: f.stage,
+      ms: now - f.since,
+      ball: ballOf(f, now),
+    };
   }
 
   /**
@@ -575,9 +701,18 @@ export class PetLife {
    */
   private tickCompany(pet: PetBody, c: PetCompany, now: number, dtMs: number): void {
     if (pet.company?.avatar !== c.avatar) {
-      pet.company = { avatar: c.avatar, romp: null, pounce: 'play', until: 0, played: false };
+      pet.company = {
+        avatar: c.avatar,
+        romp: null,
+        pounce: 'play',
+        until: 0,
+        played: false,
+        playing: false,
+        fetch: null,
+      };
     }
     const co = pet.company;
+    co.playing = false;
     // Up on something: down to them first.
     if (pet.perch) {
       const down = pet.perch.base;
@@ -595,6 +730,11 @@ export class PetLife {
       return;
     }
     co.played = true;
+    co.playing = true;
+    if (pet.kind === 'dog') {
+      this.tickFetch(pet, co, c, now, dtMs);
+      return;
+    }
     if (!co.romp) {
       co.romp = this.rompSpot(pet, c.pos, c.toward);
       co.until = 0;
@@ -605,8 +745,7 @@ export class PetLife {
       return;
     }
     if (co.until === 0) {
-      const acts = PLAY_ACTS[pet.kind];
-      co.pounce = acts[Math.floor(this.rng() * acts.length)] ?? 'play';
+      co.pounce = WAND_ACTS[Math.floor(this.rng() * WAND_ACTS.length)] ?? 'bat';
       co.until = now + between(this.rng, 900, 1900);
     }
     this.faceToward(pet, c.pos);
@@ -614,6 +753,136 @@ export class PetLife {
     if (now >= co.until) {
       co.romp = null;
     }
+  }
+
+  /**
+   * Fetch: it waits in front of them, sat up, while they tease it with the
+   * ball; dashes after it once it is thrown; brings it back in its mouth;
+   * and drops it at their feet, wagging, for them to throw again.
+   */
+  private tickFetch(pet: PetBody, co: Company, c: PetCompany, now: number, dtMs: number): void {
+    if (!co.fetch) {
+      const home = this.fetchHome(pet, c);
+      co.fetch = {
+        stage: 'ready',
+        since: now,
+        until: now + between(this.rng, READY_MS[0], READY_MS[1]),
+        home,
+        from: home,
+        land: home,
+        to: home,
+      };
+    }
+    const f = co.fetch;
+    const trot = PET_SPEED.dog.trot;
+    const stage = (to: FetchStage): void => {
+      f.stage = to;
+      f.since = now;
+    };
+    switch (f.stage) {
+      case 'ready': {
+        pet.target = f.home;
+        if (this.move(pet, dtMs, trot)) {
+          this.setAct(pet, 'trot', now);
+          return;
+        }
+        this.faceToward(pet, c.pos);
+        this.setAct(pet, 'beg', now);
+        if (now < f.until) {
+          return;
+        }
+        const to = this.throwSpot(c);
+        if (!to) {
+          // Nowhere clear to throw it: a little longer teasing.
+          f.until = now + 600;
+          return;
+        }
+        const ahead = unit(to.x - c.pos.x, to.y - c.pos.y, pet.dir);
+        f.from = { x: c.pos.x + ahead.x * 0.2, y: c.pos.y + ahead.y * 0.2 };
+        f.to = to;
+        const d = dist(f.from, to);
+        f.land = {
+          x: f.from.x + ((to.x - f.from.x) * (d - ROLL)) / d,
+          y: f.from.y + ((to.y - f.from.y) * (d - ROLL)) / d,
+        };
+        stage('out');
+        return;
+      }
+      case 'out': {
+        pet.target = f.to;
+        if (this.move(pet, dtMs, trot * CHASE)) {
+          this.setAct(pet, 'trot', now);
+          return;
+        }
+        // There before it has come down: eyes on it.
+        const ball = ballOf(f, now);
+        if (typeof ball === 'object' && (ball.z > 0.01 || now - f.since < flightMs(f))) {
+          this.faceToward(pet, ball.pos);
+          this.setAct(pet, 'stand', now);
+          return;
+        }
+        stage('carry');
+        return;
+      }
+      case 'carry': {
+        pet.target = f.home;
+        if (this.move(pet, dtMs, trot)) {
+          this.setAct(pet, 'trot', now);
+          return;
+        }
+        this.faceToward(pet, c.pos);
+        f.to = {
+          x: pet.pos.x + pet.dir.x * DROP_AHEAD,
+          y: pet.pos.y + pet.dir.y * DROP_AHEAD,
+        };
+        stage('drop');
+        this.setAct(pet, 'wag', now);
+        return;
+      }
+      case 'drop': {
+        this.faceToward(pet, c.pos);
+        this.setAct(pet, 'wag', now);
+        if (now - f.since >= DROP_MS) {
+          stage('ready');
+          f.until = now + between(this.rng, READY_MS[0], READY_MS[1]);
+        }
+      }
+    }
+  }
+
+  /** Where the dog waits for a throw: clear floor just in front of them. */
+  private fetchHome(pet: PetBody, c: PetCompany): Point {
+    const ahead = unit(c.toward.x - c.pos.x, c.toward.y - c.pos.y, pet.dir);
+    const home = {
+      x: Math.round((c.pos.x + ahead.x * FETCH_HOME) * 100) / 100,
+      y: Math.round((c.pos.y + ahead.y * FETCH_HOME) * 100) / 100,
+    };
+    return isWalkable(home) ? home : { ...pet.pos };
+  }
+
+  /**
+   * Where a ball can be thrown to: clear floor out in front of them, the
+   * way they face, with clear floor all the way there.
+   */
+  private throwSpot(c: PetCompany): Point | null {
+    const ahead = Math.atan2(c.toward.y - c.pos.y, c.toward.x - c.pos.x);
+    for (let tries = 0; tries < 16; tries++) {
+      const a = ahead + (this.rng() - 0.5) * THROW_FAN;
+      const r = THROW_NEAR + this.rng() * (THROW_FAR - THROW_NEAR);
+      const to = {
+        x: Math.round((c.pos.x + Math.cos(a) * r) * 100) / 100,
+        y: Math.round((c.pos.y + Math.sin(a) * r) * 100) / 100,
+      };
+      let clear = true;
+      for (let k = 1; k <= 12 && clear; k++) {
+        const q = (k / 12) * r;
+        clear = isWalkable({ x: c.pos.x + Math.cos(a) * q, y: c.pos.y + Math.sin(a) * q });
+      }
+      if (clear) {
+        return to;
+      }
+    }
+    return null;
   }
 
   /** Somewhere on clear floor in front of an avatar, the way it faces, to dash to in a game. */

@@ -306,6 +306,7 @@ describe('the pets in the office', () => {
       .filter(
         ({ view: dog }) =>
           dog.kind === 'dog' &&
+          !dog.game &&
           (dog.act === 'beg' || (dog.activity === 'follow' && dog.act === 'sit'))
       )
       .map((s) => s.nearest);
@@ -520,18 +521,77 @@ describe('avatars with the pets', () => {
     const games = (moments.get(seed) ?? []).filter((m) => m.actor.activity?.act === 'play');
     expect(games.length).toBeGreaterThan(0);
     for (const m of games) {
-      // Dashing round them, never far.
-      expect(dist(m.actor.pos, m.pet.pos)).toBeLessThan(1.6);
-      expect(m.actor.activity?.prop).toBe(m.pet.kind === 'cat' ? 'wand' : 'ball');
+      if (m.pet.kind === 'cat') {
+        // Dashing about under the feather, never far.
+        expect(dist(m.actor.pos, m.pet.pos)).toBeLessThan(1.6);
+        expect(m.actor.activity?.prop).toBe('wand');
+      }
     }
-    expect(games.some((m) => ['play', 'bat', 'bounce'].includes(m.pet.act))).toBe(true);
-    // Pouncing, it is in front of them, the way they face: in view, never behind their back.
-    for (const m of games.filter((g) => g.pet.act !== 'trot' && g.pet.mood === undefined)) {
+    const wand = games.filter((m) => m.pet.game?.kind === 'wand');
+    const fetch = games.filter((m) => m.pet.game?.kind === 'fetch');
+    expect(wand.length + fetch.length).toBe(games.length);
+    expect(wand.some((m) => ['play', 'bat'].includes(m.pet.act))).toBe(wand.length > 0);
+    // Pouncing at the feather, it is in front of them, the way they face: in
+    // view, never behind their back.
+    for (const m of wand.filter((g) => g.pet.act !== 'trot' && g.pet.mood === undefined)) {
       const to = m.actor.activity?.faceTo ?? m.pet.pos;
       const ahead = { x: to.x - m.actor.pos.x, y: to.y - m.actor.pos.y };
       const pet = { x: m.pet.pos.x - m.actor.pos.x, y: m.pet.pos.y - m.actor.pos.y };
       expect(ahead.x * pet.x + ahead.y * pet.y).toBeGreaterThan(0);
     }
+  });
+
+  it.each(SEEDS)('has the dog fetch a ball someone throws, and bring it back (seed %d)', (seed) => {
+    const fetches = (moments.get(seed) ?? []).filter((m) => m.pet.game?.kind === 'fetch');
+    if (fetches.length === 0) {
+      return;
+    }
+    for (const m of fetches) {
+      const game = m.pet.game;
+      const act = m.actor.activity;
+      expect(game?.with).toBe(m.actor.avatar ?? m.actor.id);
+      expect(act?.fetch?.stage).toBe(game?.stage);
+      // The ball in their hand only while it is ready to throw; in its mouth
+      // on the way back.
+      expect(act?.prop).toBe(game?.stage === 'ready' ? 'ball' : undefined);
+      expect(game?.ball === 'hand').toBe(game?.stage === 'ready');
+      expect(game?.ball === 'mouth').toBe(game?.stage === 'carry');
+      if (typeof game?.ball === 'object') {
+        expect(isWalkable(game.ball.pos)).toBe(true);
+      }
+    }
+    // Thrown well out, and run after.
+    const far = Math.max(
+      ...fetches.map((m) =>
+        typeof m.pet.game?.ball === 'object' ? dist(m.actor.pos, m.pet.game.ball.pos) : 0
+      )
+    );
+    expect(far).toBeGreaterThan(1.8);
+    const stages = new Set(fetches.map((m) => m.pet.game?.stage));
+    expect([...stages].sort()).toEqual(['carry', 'drop', 'out', 'ready']);
+  });
+
+  it('has every game of fetch someone starts end with the ball back in their hand', () => {
+    const { clock, director } = office(7);
+    let last = new Map<string, string>();
+    let ended = 0;
+    run(director, clock, 20 * 60_000, (frame) => {
+      const now = new Map<string, string>();
+      for (const p of frame.pets) {
+        if (p.game?.kind === 'fetch') {
+          now.set(p.game.with, p.game.stage ?? '');
+        }
+      }
+      for (const [who, stage] of last) {
+        if (!now.has(who)) {
+          // Only a beat calls them away mid-game; idle, the game ends in hand.
+          expect(stage).toBe('ready');
+          ended += 1;
+        }
+      }
+      last = now;
+    });
+    expect(ended).toBeGreaterThan(0);
   });
 
   it('has a pet wait where it is while someone comes over to play', () => {
@@ -621,16 +681,23 @@ describe('you with the pets', () => {
     expect(pats.some((f) => withPet(f)?.mood !== undefined)).toBe(true);
   });
 
-  it('has you play with a pet, the cat with a wand and the dog with a ball', () => {
+  it('has you play with a pet: the cat chasing your wand, the dog fetching your ball', () => {
     const games = SEEDS.flatMap((seed) => runsBySeed.get(seed) ?? []).filter(
       (f) => f.human.activity?.act === 'play' && withPet(f)
     );
     expect(games.length).toBeGreaterThan(0);
     for (const f of games) {
       const pet = withPet(f) as PetView;
-      expect(f.human.activity?.prop).toBe(pet.kind === 'cat' ? 'wand' : 'ball');
-      expect(dist(f.human.pos, pet.pos)).toBeLessThan(1.8);
+      if (pet.kind === 'cat') {
+        expect(f.human.activity?.prop).toBe('wand');
+        expect(pet.game?.kind).toBe('wand');
+        expect(dist(f.human.pos, pet.pos)).toBeLessThan(1.8);
+      } else if (pet.game) {
+        expect(pet.game.with).toBe('human');
+        expect(f.human.activity?.prop).toBe(pet.game.stage === 'ready' ? 'ball' : undefined);
+      }
     }
+    expect(games.some((f) => withPet(f)?.game?.stage === 'out')).toBe(true);
   });
 
   it.each(SEEDS)('has you back at one of your spots whenever settled (seed %d)', (seed) => {

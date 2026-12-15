@@ -194,6 +194,8 @@ export interface HumanCues {
   pets?: readonly IdlePet[];
   /** Where a pet is now, or null when it is nowhere to be found. */
   petAt?(id: string): Point | null;
+  /** Is a pet off after a ball the human threw, or bringing it back? */
+  fetching?(id: string): boolean;
   /**
    * Pat a pet, standing at `by`: how long it takes it for, ms, and whether it
    * took it badly; null when it can't be patted right now.
@@ -594,7 +596,8 @@ export class HumanLife {
       v.play = v.play && !took.grumpy;
       return;
     }
-    if (now < v.until) {
+    // A game of fetch ends with the ball back in hand.
+    if (now < v.until || (v.phase === 'play' && cues.fetching?.(v.pet) === true)) {
       return;
     }
     if (v.phase === 'pat' && v.play && this.rng) {

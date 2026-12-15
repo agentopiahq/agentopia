@@ -16,7 +16,7 @@ import { Clock, Rng, seededRng } from './clock';
 import { CONVERSATIONS, lineStarts } from './conversations';
 import { cycleMsFor, loopEnd } from './cycles';
 import { AgentopiaEvent, LEAD_WORKER } from './events';
-import { HumanCues, HumanLife } from './human';
+import { HUMAN_ID, HumanCues, HumanLife } from './human';
 import {
   ArmSwing,
   BlindPull,
@@ -32,7 +32,7 @@ import {
   besidePet,
   between,
 } from './idle';
-import { PetCompany, PetLife, PetView } from './petLife';
+import { FetchStage, PetCompany, PetLife, PetView } from './petLife';
 import { PetKind, PetReaction } from './pets';
 import { SequencedEvent } from './reader';
 import { isWalkable, route } from './route';
@@ -107,6 +107,11 @@ export interface ActivityView {
   arms?: ArmSwing;
   /** The office pet it is going to see, or patting, or playing with, by id. */
   pet?: string;
+  /**
+   * Playing fetch: where the game has got to (`PetGame.stage`) and ms into
+   * it. The ball is in hand (`prop`) only while it is `ready` to throw.
+   */
+  fetch?: { stage: FetchStage; ms: number };
   /** Unique to this step of this run, for effects that fire once (a blind pulled). */
   key: string;
 }
@@ -1221,14 +1226,15 @@ export class Director {
     }
 
     const human = this.human.frame(now, dtMs, this.humanCues());
+    const pets = this.petFrame(now, dtMs, actors);
     return {
       at: now,
-      actors,
+      actors: actors.map((a) => withFetch(a, pets)),
       desks: desks.sort((a, b) => a.slot - b.slot),
       waiting,
-      human,
+      human: withFetch(human, pets),
       lagMs: worstLag,
-      pets: this.petFrame(now, dtMs, actors),
+      pets,
     };
   }
 
@@ -1751,6 +1757,7 @@ export class Director {
         const reaction = this.petLife?.pat(id, this.clock.now(), by) ?? null;
         return reaction ? { ms: reaction.ms, grumpy: reaction.mood === 'grumpy' } : null;
       },
+      fetching: (id) => this.ballOut(id, HUMAN_ID),
     };
   }
 
@@ -1951,6 +1958,12 @@ export class Director {
       out.push(human);
     }
     return out;
+  }
+
+  /** Is this pet off after a ball `avatar` threw, or bringing it back? */
+  private ballOut(petId: string, avatar: string): boolean {
+    const game = this.petViews.find((p) => p.id === petId)?.game;
+    return game?.kind === 'fetch' && game.with === avatar && game.stage !== 'ready';
   }
 
   /** Is some idle avatar (or the human) going to see this pet, or with it already? */
@@ -2489,7 +2502,10 @@ export class Director {
         body.bubbleUntil = now + starts[turn + 1] - elapsed - 250;
       }
     } else {
-      done = now - mind.heldSince >= step.ms;
+      // A game of fetch ends with the ball back in hand.
+      done =
+        now - mind.heldSince >= step.ms &&
+        !(step.act === 'play' && step.pet !== undefined && this.ballOut(step.pet, body.avatar));
       body.state = stateForAct(step.act);
     }
     if (done) {
@@ -2534,4 +2550,28 @@ export class Director {
       key: `${body.avatar}#${mind.seq}.${mind.index}`,
     };
   }
+}
+
+/**
+ * An avatar playing fetch, as the dog reports the game: the ball in hand only
+ * while it is ready to throw, and where the game has got to.
+ */
+function withFetch(actor: Actor, pets: readonly PetView[]): Actor {
+  const act = actor.activity;
+  if (act?.act !== 'play' || act.pet === undefined) {
+    return actor;
+  }
+  const game = pets.find((p) => p.id === act.pet)?.game;
+  if (game?.kind !== 'fetch' || game.with !== (actor.avatar ?? actor.id)) {
+    return actor;
+  }
+  const stage = game.stage ?? 'ready';
+  return {
+    ...actor,
+    activity: {
+      ...act,
+      prop: stage === 'ready' ? act.prop : undefined,
+      fetch: { stage, ms: game.ms ?? 0 },
+    },
+  };
 }

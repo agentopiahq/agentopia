@@ -50,6 +50,8 @@ export interface Moment {
   after?: number;
   /** How far the camera is in, 1..4. */
   zoom?: number;
+  /** How far into the moment the still frame Chromatic captures is, ms, if not `STILL_MS`. */
+  still?: number;
 }
 
 /** The director's step, ms, the same when searching and when playing. */
@@ -205,9 +207,10 @@ export function mountMoments(options: SheetOptions): HTMLElement {
       }
       if (isSnapshotCapture()) {
         // One still frame, a breath into the moment.
-        run.to(found.at + STILL_MS - STEP_MS);
+        const still = moment.still ?? STILL_MS;
+        run.to(found.at + still - STEP_MS);
         renderer.lookAt(aim, moment.zoom ?? ZOOM);
-        const frame = run.to(found.at + STILL_MS);
+        const frame = run.to(found.at + still);
         if (frame) {
           renderer.render(frame);
         }

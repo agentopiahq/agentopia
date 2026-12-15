@@ -1,4 +1,4 @@
-import { Actor, ArmSwing, CYCLE_MS } from '@agentopia/core';
+import { Actor, ArmSwing, CYCLE_MS, FetchStage } from '@agentopia/core';
 
 import type { RigView, Vec } from './character';
 import { SWAY_S, armSwing } from './idlePose';
@@ -309,8 +309,11 @@ function standing(actor: Actor, t: number, travel: number, look: HumanLook): Hum
     const act = actor.activity?.act;
     if (actor.state === 'idle' && (act === 'pat' || act === 'play')) {
       const dog = actor.activity?.pet?.startsWith('pet/dog') === true;
+      const fetch = actor.activity?.fetch;
       if (act === 'pat') {
         pattingPet(pose, t, dog);
+      } else if (fetch && fetch.stage !== 'ready') {
+        playingFetch(pose, t, fetch.stage, fetch.ms);
       } else {
         playingWithPet(pose, t, dog);
       }
@@ -394,6 +397,52 @@ function playingWithPet(pose: HumanPose, t: number, dog: boolean): void {
   pose.over = [false, true];
   pose.nod = 0.1;
   pose.headAhead = 0.5;
+  pose.face = 'open';
+}
+
+/**
+ * Playing fetch with the ball out of hand: the throw's follow-through, then
+ * clapping, cheering the dog on while it runs after it and brings it back,
+ * then bent down to pick it up where the dog drops it.
+ */
+function playingFetch(pose: HumanPose, t: number, stage: FetchStage, ms: number): void {
+  pose.over = [false, true];
+  if (stage === 'out' && ms < 500) {
+    // The arm comes over from up behind and right out in front.
+    const k = Math.min(1, ms / 500);
+    const swing = 1 - (1 - k) * (1 - k);
+    const a = -2.3 + swing * 2.5;
+    pose.lean = 0.06 + swing * 0.16;
+    pose.hip.x += swing * 0.8;
+    const sh = shoulderAt(pose, 1);
+    pose.hands[1] = v(sh.x + Math.cos(a) * ARM_LEN * 0.95, sh.y + Math.sin(a) * ARM_LEN * 0.95);
+    const far = shoulderAt(pose, 0);
+    pose.hands[0] = v(far.x - 1.5, far.y + ARM_LEN * 0.9);
+    pose.face = 'open';
+    return;
+  }
+  if (stage === 'drop') {
+    // Bent down to where the dog drops it, picking it up.
+    const k = Math.sin(Math.min(1, ms / 800) * Math.PI);
+    pose.lean = 0.5 * k;
+    pose.hip.x += 1.2 * k;
+    pose.hip.y += 1.2 * k;
+    bentKnees(pose, 1.6 * k);
+    pose.hands[1] = v(9 + 3 * k, -15 + 9 * k);
+    const far = shoulderAt(pose, 0);
+    pose.hands[0] = v(far.x + 1, far.y + ARM_LEN * 0.95);
+    pose.nod = 0.12 * k;
+    pose.face = 'smile';
+    return;
+  }
+  // Up on their toes, clapping, cheering it on.
+  const hop = Math.abs(Math.sin(t * 6));
+  const clap = Math.abs(Math.sin(t * 7));
+  pose.hip.y -= hop * 0.8;
+  const sh = shoulderAt(pose, 1);
+  pose.hands[1] = v(sh.x + 6 + clap * 1.6, sh.y + 4.5);
+  pose.hands[0] = v(sh.x + 5 - clap * 1.6, sh.y + 4.8);
+  pose.over = [true, true];
   pose.face = 'open';
 }
 

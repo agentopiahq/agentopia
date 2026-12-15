@@ -127,6 +127,8 @@ export interface PetPose {
   flap: number;
   /** A toy on the floor in front, for play. */
   toy?: Vec;
+  /** A ball in its mouth, brought back in a game of fetch. */
+  mouthBall?: boolean;
   /** Asleep: the z's float up. */
   zzz: boolean;
   /** On its back, belly up (rolled over for a rub). */
@@ -425,7 +427,10 @@ export function petPose(pet: PetView, t: number, travel: number): PetPose {
         eyes: 'open',
         mouth: kind === 'dog' ? 'tongue' : 'open',
         flap: hop > 0 ? 0.8 : 0,
-        toy: { x: b.head.x + b.head.r + 4 + (cycle > 0.8 ? (cycle - 0.8) * 14 : 0), y: -1.6 },
+        // Its own toy, on its own; with someone, it is their toy it is after.
+        toy: pet.game
+          ? undefined
+          : { x: b.head.x + b.head.r + 4 + (cycle > 0.8 ? (cycle - 0.8) * 14 : 0), y: -1.6 },
       };
     }
     case 'scratch': {
@@ -963,6 +968,9 @@ export function drawPet(g: Ctx, kind: PetKind, pose: PetPose, id: string, clock:
     dogEar(g, b.head.r, true, pose.flap, c);
   } else if (festive) {
     catHat(g, b.head.r);
+  }
+  if (pose.mouthBall) {
+    drawToy(g, 'dog', { x: b.head.r * 1.05, y: b.head.r * 0.5 }, 0);
   }
   g.restore();
 

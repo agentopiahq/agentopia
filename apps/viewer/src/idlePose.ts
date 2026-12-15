@@ -1,4 +1,4 @@
-import { Actor, ArmSwing, IdleProp } from '@agentopia/core';
+import { Actor, ArmSwing, FetchStage, IdleProp } from '@agentopia/core';
 
 import type { Pose, PoseView, Vec } from './character';
 import { SHEET } from './kit/palette';
@@ -117,6 +117,65 @@ function sideToSide(pose: Pose, sway: number): void {
     { x: pose.hands[0].x + dx, y: pose.hands[0].y + dy },
     { x: pose.hands[1].x + dx, y: pose.hands[1].y + dy },
   ];
+}
+
+/** How long a throw takes, from the arm going over to the follow-through, ms. */
+const THROW_MS = 500;
+
+/**
+ * Playing fetch with the ball out of hand: the throw's follow-through, then
+ * up on their toes cheering the dog on while it runs after it and brings it
+ * back, then bent down for it where the dog drops it.
+ */
+function fetchPose(
+  pose: Pose,
+  stage: FetchStage,
+  ms: number,
+  t: number,
+  kit: PoseKit,
+  f: number,
+  hand: 0 | 1,
+  other: 0 | 1,
+  phase: number
+): void {
+  const ground = pose.feet[0].y;
+  const body = pose.body;
+  pose.point = null;
+  if (stage === 'out' && ms < THROW_MS) {
+    // The arm comes over from up behind and right out in front, the body
+    // leaning into it.
+    const k = Math.min(1, ms / THROW_MS);
+    const swing = 1 - (1 - k) * (1 - k);
+    const a = -2.2 + swing * 2.4;
+    pose.hands[hand] = kit.reach(
+      body,
+      { x: body.x + f * Math.cos(a) * 14, y: body.y - 4 + Math.sin(a) * 14 },
+      1
+    );
+    pose.hands[other] = kit.reach(body, { x: -f * 7, y: ground - 10 }, 0.5);
+    pose.tilt = f * (0.04 + swing * 0.14);
+    body.x += f * swing * 1.2;
+    pose.look = { eyes: 'open', mouth: 'open' };
+    return;
+  }
+  if (stage === 'drop') {
+    // Bent down to where the dog drops it, picking it up.
+    const k = Math.sin(Math.min(1, ms / 800) * Math.PI);
+    body.y += 2.6 * k;
+    pose.squash = 1 - 0.08 * k;
+    pose.tilt = f * 0.16 * k;
+    pose.hands[hand] = kit.reach(body, { x: f * (10 + 2 * k), y: ground - 12 + 8 * k }, 1);
+    pose.hands[other] = kit.reach(body, { x: -f * 5, y: ground - 7 }, 0.5);
+    pose.look = { eyes: 'open', mouth: 'smile' };
+    return;
+  }
+  // Up on their toes, hands up, cheering it on.
+  const hop = Math.abs(Math.sin(t * 6 + phase));
+  body.y -= hop * 1.2;
+  const wave = Math.sin(t * 9 + phase) * 1.5;
+  pose.hands[hand] = kit.reach(body, { x: f * 8 + wave, y: body.y - 13 - hop }, 1);
+  pose.hands[other] = kit.reach(body, { x: -f * 6 - wave, y: body.y - 12 - hop }, 1);
+  pose.look = { eyes: 'open', mouth: 'grin' };
 }
 
 /**
@@ -286,9 +345,15 @@ export function activityPose(
       break;
     }
     case 'play': {
+      const fetch = activity.fetch;
+      if (fetch && fetch.stage !== 'ready') {
+        fetchPose(pose, fetch.stage, fetch.ms, t, kit, f, hand, other, phase);
+        break;
+      }
       // Crouched to the pet's level, the toy held out in the front hand and
-      // wiggled about over it: a feather on its wand for the cat, the ball
-      // waggled to and fro for the dog. A little bounce, beaming.
+      // wiggled about over it: a feather on its wand for the cat for it to
+      // chase, the ball waggled to and fro to tease the dog before the throw.
+      // A little bounce, beaming.
       const ground = pose.feet[0].y;
       const wiggle = Math.sin(t * 5.2 + phase);
       const bob = Math.abs(Math.sin(t * 2.6 + phase));

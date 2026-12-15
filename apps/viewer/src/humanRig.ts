@@ -68,7 +68,7 @@ export class HumanRig {
       back: view.back === true,
       square: view.square === true,
     });
-    const key = `${actor.state}|${actor.gesture ?? ''}|${actor.activity?.act ?? ''}|${this.seat}|${view.back === true}|${view.square === true}`;
+    const key = `${actor.state}|${actor.gesture ?? ''}|${actor.activity?.act ?? ''}|${actor.activity?.fetch?.stage ?? ''}|${this.seat}|${view.back === true}|${view.square === true}`;
     if (key !== this.lastKey) {
       this.blendFrom = this.lastPose;
       this.blendAt = clock;
