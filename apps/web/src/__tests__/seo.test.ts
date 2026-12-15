@@ -153,13 +153,14 @@ describe('structuredData', () => {
 describe('content', () => {
   const read = (file: string) => fs.readFileSync(path.join(process.cwd(), file), 'utf8');
 
-  it('carries every version of the CLI changelog in the docs changelog page', () => {
-    // scripts/changelogs.mjs writes the page; `yarn version-packages` runs it.
-    const versions = [...read('../cli/CHANGELOG.md').matchAll(/^## (\S+) - (\S+)$/gm)];
+  it('heads every version in the docs changelog page as `version` - date, the current one first', () => {
+    // scripts/changelogs.mjs writes them; scripts/release-notes.mjs reads them.
     const page = read('src/content/docs/changelog.md');
-    expect(versions.length).toBeGreaterThan(0);
-    versions.forEach(([, version, date]) => {
-      expect(page).toContain(`## \`${version}\` - ${date}\n`);
+    const headings = [...page.matchAll(/^## (.*)$/gm)].map(([, text]) => text);
+    const { version } = JSON.parse(read('../cli/package.json'));
+    expect(headings[0]).toMatch(new RegExp(`^\`${version.replaceAll('.', '\\.')}\` - `));
+    headings.forEach((heading) => {
+      expect(heading).toMatch(/^`\d+\.\d+\.\d+(-[\w.]+)?` - \d{4}-\d{2}-\d{2}$/);
     });
   });
 

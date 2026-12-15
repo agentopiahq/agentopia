@@ -1,7 +1,6 @@
 ---
 title: Changelog
 description: What changed in each release of the agentopia command, newest first.
-# Written by scripts/changelogs.mjs from apps/cli/CHANGELOG.md: edit that, not this.
 ---
 
 ## `0.7.0` - 2026-12-14

@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // Release notes from the dated changelogs. The Changesets action finds a
-// version's entry by a heading that is exactly `## 0.2.0`, so with our dated
-// headings (`## 0.2.0 - 2026-11-18`, scripts/changelogs.mjs) it would put
-// the whole changelog in the GitHub release and the version pull request. The
+// version's entry by a heading that is exactly `## 0.2.0` in the package's own
+// CHANGELOG.md, so with our dated headings (`## 0.2.0 - 2026-11-18`), and the
+// CLI's changelog living in the docs (scripts/changelogs.mjs), it can't. The
 // Release workflow turns its own releases off and uses this instead:
 //
 //   node scripts/release-notes.mjs releases '<published-packages JSON>'
@@ -14,11 +14,12 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { REPO, workspaces } from './changelogs.mjs';
+import { CLI_PACKAGE, DOCS_CHANGELOG, REPO, workspaces } from './changelogs.mjs';
 
 /** The body of `version`'s entry: everything under its `## version` or
- * `## version - date` heading, up to the next heading as deep. Headings inside
- * code blocks don't count. Undefined when there is no such entry. */
+ * `## version - date` heading (the version may be in backticks), up to the
+ * next heading as deep. Headings inside code blocks don't count. Undefined when
+ * there is no such entry. */
 export function changelogEntry(changelog, version) {
   const lines = changelog.split('\n');
   let start;
@@ -42,7 +43,7 @@ export function changelogEntry(changelog, version) {
       continue;
     }
     if (start === undefined) {
-      const text = heading[2];
+      const text = heading[2].replace(/^`([^`]+)`/, '$1');
       if (text === version || text.startsWith(`${version} - `)) {
         start = i + 1;
         depth = heading[1].length;
@@ -62,8 +63,15 @@ function packages() {
 const releaseUrl = (name, version) =>
   `${REPO}/releases/tag/${encodeURIComponent(`${name}@${version}`)}`;
 
+/** Where a package's changelog lives: the CLI's is the docs' changelog page. */
+function changelogOf(pkg) {
+  return pkg.json.name === CLI_PACKAGE
+    ? fileURLToPath(new URL(`../${DOCS_CHANGELOG}`, import.meta.url))
+    : join(pkg.dir, 'CHANGELOG.md');
+}
+
 function entryOf(pkg, version = pkg.json.version) {
-  const file = join(pkg.dir, 'CHANGELOG.md');
+  const file = changelogOf(pkg);
   const entry = existsSync(file) ? changelogEntry(readFileSync(file, 'utf8'), version) : undefined;
   if (entry === undefined) {
     throw new Error(`No changelog entry for ${pkg.json.name}@${version}`);
