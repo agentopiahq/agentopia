@@ -18,7 +18,7 @@ import {
   readSummaryFromBus,
   resolveSessionId,
 } from './session';
-import { FileUsageCache, ModelsDevPrices, OfficeUsage, UsageSource } from './usage';
+import { FileUsageStore, ModelsDevPrices, OfficeUsage, UsageSource } from './usage';
 import { VERSION } from './version';
 import { ViewerBundle } from './viewerBundle';
 
@@ -377,7 +377,7 @@ function defaultUsage(): OfficeUsage {
     readers,
     new ModelsDevPrices(readers.map((r) => r.harness)),
     undefined,
-    new FileUsageCache()
+    (harness) => new FileUsageStore(harness)
   );
 }
 

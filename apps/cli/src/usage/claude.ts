@@ -5,7 +5,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 
 import { busPath } from '../paths';
-import { JsonlUsageReader, UsageFile } from './reader';
+import { FileScan, JsonlUsageReader, UsageFile } from './reader';
 
 /**
  * Claude Code's usage, from its JSONL transcripts — the files ccusage reads.
@@ -84,7 +84,7 @@ export class ClaudeCodeUsage extends JsonlUsageReader {
     return this.names(session);
   }
 
-  protected override async *files(): AsyncIterable<UsageFile> {
+  protected override async *files(scan: FileScan): AsyncIterable<UsageFile> {
     for (const root of this.roots) {
       for (const project of await list(root)) {
         if (!project.isDirectory()) {
@@ -93,20 +93,25 @@ export class ClaudeCodeUsage extends JsonlUsageReader {
         const dir = join(root, project.name);
         for (const item of await list(dir)) {
           if (item.isFile() && item.name.endsWith('.jsonl')) {
-            yield { path: join(dir, item.name) };
-          } else if (item.isDirectory()) {
-            yield* this.subagents(join(dir, item.name, 'subagents'));
+            yield { path: join(dir, item.name), owner: item.name.slice(0, -'.jsonl'.length) };
+          } else if (
+            item.isDirectory() &&
+            // A session's subagents are written while it is: a quick scan
+            // looks only under sessions at work lately.
+            (scan.full || scan.recent(join(dir, `${item.name}.jsonl`)))
+          ) {
+            yield* this.subagents(join(dir, item.name, 'subagents'), item.name);
           }
         }
       }
     }
   }
 
-  private async *subagents(dir: string, depth = 0): AsyncIterable<UsageFile> {
+  private async *subagents(dir: string, owner: string, depth = 0): AsyncIterable<UsageFile> {
     for (const item of await list(dir)) {
       const path = join(dir, item.name);
       if (item.isDirectory() && depth < 3) {
-        yield* this.subagents(path, depth + 1);
+        yield* this.subagents(path, owner, depth + 1);
       } else if (item.isFile() && item.name.endsWith('.jsonl')) {
         if (!this.agents.has(path)) {
           const meta = await readFile(path.replace(/\.jsonl$/, '.meta.json'), 'utf8').catch(
@@ -114,7 +119,7 @@ export class ClaudeCodeUsage extends JsonlUsageReader {
           );
           this.agents.set(path, claudeAgentTypeFromMeta(meta));
         }
-        yield { path, context: { agent: this.agents.get(path) } };
+        yield { path, owner, context: { agent: this.agents.get(path) } };
       }
     }
   }

@@ -1,6 +1,6 @@
 import { USAGE_ADAPTERS } from './adapters';
 import { LEAD_AGENT, UsageEntry, totalTokens } from './entry';
-import { PriceTable, costIn } from './prices';
+import { PriceTable, costIn, promptOf } from './prices';
 
 /**
  * Usage, added up the way ccusage does it — by day, by week and by month —
@@ -158,7 +158,7 @@ function add(into: UsageTotals, e: Costed): void {
   into.cacheWrite += e.tokens.cacheWrite5m + e.tokens.cacheWrite1h;
   into.cacheRead += e.tokens.cacheRead;
   into.tokens += totalTokens(e.tokens);
-  into.requests += 1;
+  into.requests += e.requests ?? 1;
 }
 
 /** One row being added up: whose it is, and its totals so far. */
@@ -277,7 +277,9 @@ export function buildUsageReport(
 
   for (const entry of list) {
     const table = pricesFor(entry.harness);
-    const cost = table ? costIn(table, entry.model, entry.tokens, entry.fast) : null;
+    const cost = table
+      ? costIn(table, entry.model, entry.tokens, entry.fast, entry.prompt ?? promptOf(entry.tokens))
+      : null;
     if (cost === null) {
       unpriced.add(entry.model);
     }

@@ -1,5 +1,11 @@
 import { open, stat } from 'node:fs/promises';
 
+/** What a stat says of a file that matters here. */
+export interface FileStat {
+  size: number;
+  mtimeMs: number;
+}
+
 /**
  * Follows JSONL files line by line, remembering how far each has been read,
  * so reading one again only reads what was appended since. A line split
@@ -23,19 +29,23 @@ interface Followed {
   rest: Buffer;
   /** The last bytes of the lines read whole (up to `TAIL` of them). */
   tail: Buffer;
+  /** The file's modified time when last looked at. */
+  mtimeMs: number;
   /** Picked up from a kept place: check `tail` is still there before reading on. */
   verify?: boolean;
 }
 
 /**
  * How far a file was read, kept across restarts: the end of its last whole
- * line, and the bytes just before it (base64), so a file rewritten since is
- * told apart from one only appended to.
+ * line, the bytes just before it (base64), so a file rewritten since is told
+ * apart from one only appended to, and its modified time then: a file the
+ * same size and time as when it was read is trusted unread.
  */
 export interface FollowedPlace {
   path: string;
   offset: number;
   tail: string;
+  mtimeMs: number;
 }
 
 export class JsonlFollower {
@@ -48,11 +58,43 @@ export class JsonlFollower {
 
   /** Every file's place, up to its last whole line. */
   places(): FollowedPlace[] {
-    return [...this.files].map(([path, f]) => ({
-      path,
-      offset: f.offset - f.rest.length,
-      tail: f.tail.toString('base64'),
-    }));
+    return [...this.files.keys()].flatMap((path) => this.place(path) ?? []);
+  }
+
+  /** A file's place, if it has been followed. */
+  place(path: string): FollowedPlace | undefined {
+    const f = this.files.get(path);
+    return f
+      ? {
+          path,
+          offset: f.offset - f.rest.length,
+          tail: f.tail.toString('base64'),
+          mtimeMs: f.mtimeMs,
+        }
+      : undefined;
+  }
+
+  /** When a followed file last changed, as last seen; undefined for one never followed. */
+  changedAt(path: string): number | undefined {
+    return this.files.get(path)?.mtimeMs;
+  }
+
+  /** Whether following a file that stats as `st` now would read anything (or check anything). */
+  pending(path: string, st: FileStat): boolean {
+    const f = this.files.get(path);
+    if (!f) {
+      return st.size > 0;
+    }
+    return f.verify ? !(st.size === f.offset && st.mtimeMs === f.mtimeMs) : st.size !== f.offset;
+  }
+
+  /** Read a file again from its start next time. */
+  rewind(path: string): void {
+    const f = this.files.get(path);
+    if (f) {
+      reset(f);
+      f.verify = false;
+    }
   }
 
   /** Every byte read so far, of whole lines: it grows whenever anything new is read. */
@@ -79,7 +121,14 @@ export class JsonlFollower {
     for (const place of places) {
       if (Number.isInteger(place.offset) && place.offset > 0) {
         const tail = Buffer.from(place.tail, 'base64');
-        this.files.set(place.path, { offset: place.offset, rest: EMPTY, tail, verify: true });
+        const mtimeMs = Number.isFinite(place.mtimeMs) ? place.mtimeMs : 0;
+        this.files.set(place.path, {
+          offset: place.offset,
+          rest: EMPTY,
+          tail,
+          mtimeMs,
+          verify: true,
+        });
       }
     }
   }
@@ -88,24 +137,33 @@ export class JsonlFollower {
    * Hand every complete line appended to `path` since the last call to
    * `onLine`. A file read before that has since shrunk or been rewritten is
    * read again from the start, and `onRestart` is told first, so what was
-   * read from it can be forgotten. Never throws.
+   * read from it can be forgotten. `known`: the file's stat, when the caller
+   * has just taken it. Never throws.
    */
   async follow(
     path: string,
     onLine: (line: string) => void,
-    onRestart?: () => void
+    onRestart?: () => void,
+    known?: FileStat
   ): Promise<void> {
     let followed = this.files.get(path);
     if (!followed) {
-      followed = { offset: 0, rest: EMPTY, tail: EMPTY };
+      followed = { offset: 0, rest: EMPTY, tail: EMPTY, mtimeMs: 0 };
       this.files.set(path, followed);
     }
-    let size: number;
+    let st: FileStat;
     try {
-      size = (await stat(path)).size;
+      st = known ?? (await stat(path));
     } catch {
       return;
     }
+    const size = st.size;
+    if (followed.verify && size === followed.offset && st.mtimeMs === followed.mtimeMs) {
+      // Untouched since it was read (same size, same time): trusted, not opened.
+      followed.verify = false;
+      return;
+    }
+    followed.mtimeMs = st.mtimeMs;
     if (size < followed.offset) {
       reset(followed);
       onRestart?.();

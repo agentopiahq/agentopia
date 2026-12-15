@@ -16,14 +16,17 @@ import { busPath } from '../paths';
 import { createSession } from '../session';
 import {
   ClaudeCodeUsage,
-  FileUsageCache,
+  FileUsageStore,
   JsonlFollower,
   OfficeUsage,
-  UsageSnapshot,
-  decodeSnapshot,
-  encodeSnapshot,
+  UsageMonth,
+  decodeMonth,
+  encodeMonth,
+  fingerprint,
+  monthsFor,
+  packSeen,
+  unpackSeen,
 } from '../usage';
-import { VERSION } from '../version';
 
 /** An assistant line shaped the way Claude Code writes one. */
 function assistant(id: string, sid: string, extra: Record<string, unknown> = {}): string {
@@ -73,7 +76,9 @@ describe('JsonlFollower places', () => {
     writeFileSync(path, 'one\ntwo\nhal');
     const first = new JsonlFollower();
     expect(await lines(first, path)).toEqual(['one', 'two']);
-    expect(first.places()).toEqual([{ path, offset: 8, tail: expect.any(String) }]);
+    expect(first.places()).toEqual([
+      { path, offset: 8, tail: expect.any(String), mtimeMs: statSync(path).mtimeMs },
+    ]);
 
     const next = new JsonlFollower();
     next.restore(first.places());
@@ -96,139 +101,239 @@ describe('JsonlFollower places', () => {
   });
 });
 
-describe('usage snapshots', () => {
-  const snapshot: UsageSnapshot = {
-    entries: [
+describe('kept months', () => {
+  const month: UsageMonth = {
+    transcripts: [
       {
-        harness: 'claude',
-        key: 'msg_a:req_a',
-        ts: 1_800_000_000_000,
+        path: '/t/sid-1.jsonl',
         session: 'sid-1',
-        agent: 'lead',
-        model: 'claude-opus-5-5',
-        tokens: { input: 1, output: 2, cacheWrite5m: 3, cacheWrite1h: 4, cacheRead: 5 },
-        cwd: '/Users/me/git/demo',
-      },
-      {
-        harness: 'claude',
-        key: 'msg_b:req_b',
-        ts: 1_800_000_000_100,
-        session: 'sid-1',
-        agent: 'Explore',
-        model: 'claude-opus-5-5',
-        tokens: { input: 6, output: 7, cacheWrite5m: 0, cacheWrite1h: 0, cacheRead: 0 },
-        fast: true,
+        started: 1_800_000_000_000,
+        offset: 120,
+        tail: 'YWJj',
+        mtimeMs: 1_800_000_000_000,
+        days: [
+          {
+            day: '2027-01-15',
+            session: 'sid-1',
+            agent: 'lead',
+            model: 'claude-opus-5-5',
+            prompt: 15,
+            tokens: { input: 1, output: 2, cacheWrite5m: 3, cacheWrite1h: 4, cacheRead: 5 },
+            requests: 3,
+          },
+          {
+            day: '2027-01-15',
+            session: 'sid-1',
+            agent: 'Explore',
+            model: 'claude-opus-5-5',
+            fast: true,
+            prompt: 6,
+            tokens: { input: 6, output: 7, cacheWrite5m: 0, cacheWrite1h: 0, cacheRead: 0 },
+            requests: 1,
+          },
+        ],
       },
     ],
-    sources: [['/t/sid-1.jsonl'], ['/t/sid-1.jsonl', '/t/sid-2.jsonl']],
     titles: [['sid-1', 'Fix the build']],
     cwds: [['sid-1', '/Users/me/git/demo']],
-    files: [{ path: '/t/sid-1.jsonl', offset: 120, tail: 'YWJj' }],
   };
 
   it('comes back as it went in', () => {
-    const raw = JSON.parse(JSON.stringify(encodeSnapshot('claude', snapshot)));
-    expect(decodeSnapshot('claude', raw)).toEqual(snapshot);
+    const raw = JSON.parse(JSON.stringify(encodeMonth('claude', month)));
+    expect(decodeMonth('claude', raw)).toEqual(month);
   });
 
   it.each([
-    ['another version', { version: `${VERSION}-other` }],
     ['another harness', { harness: 'codex' }],
     ['another shape', { schema: 0 }],
-    ['a damaged entry', { entries: [['msg_a', 'not a time']] }],
+    ['a damaged transcript', { transcripts: [[0, 'not a session']] }],
   ])('is passed over from %s', (_, patch) => {
-    const raw = { ...JSON.parse(JSON.stringify(encodeSnapshot('claude', snapshot))), ...patch };
-    expect(decodeSnapshot('claude', raw)).toBeNull();
+    const raw = { ...JSON.parse(JSON.stringify(encodeMonth('claude', month))), ...patch };
+    expect(decodeMonth('claude', raw)).toBeNull();
+  });
+
+  it('packs fingerprints 8 bytes apiece', () => {
+    const fps = [fingerprint('msg_a:req_a'), fingerprint('msg_b:req_b')];
+    expect(fps[0]).toMatch(/^[0-9a-f]{16}$/);
+    expect(packSeen(fps)).toHaveLength(16);
+    expect(unpackSeen(packSeen(fps))).toEqual(fps);
+  });
+
+  it.each([
+    ['mid-month', Date.UTC(2026, 9, 12, 9), ['2026-10']],
+    ['minutes before the month ends', Date.UTC(2026, 9, 31, 23, 55), ['2026-10', '2026-11']],
+    ['minutes into a month', Date.UTC(2026, 10, 1, 0, 5), ['2026-10', '2026-11']],
+  ])('looks for a response made %s in its month', (_, ts, months) => {
+    expect(monthsFor(ts)).toEqual(months);
   });
 
   it('reads nothing back from a missing or damaged file', async () => {
-    const cache = new FileUsageCache(dir);
-    expect(await cache.load('claude')).toBeNull();
-    writeFileSync(cache.path('claude'), '{"half');
-    expect(await cache.load('claude')).toBeNull();
+    const store = new FileUsageStore('claude', dir);
+    expect(await store.loadMonth('2026-12')).toBeNull();
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(store.path('2026-12', 'json'), '{"half');
+    expect(await store.loadMonth('2026-12')).toBeNull();
+    expect(await store.loadSeen('2026-12')).toHaveLength(0);
   });
 });
 
 describe('usage kept between runs', () => {
   let root: string;
+  let project: string;
   let transcript: string;
+  let cache: string;
 
   beforeEach(() => {
     root = join(dir, 'projects');
-    const project = join(root, '-Users-me-git-demo');
+    project = join(root, '-Users-me-git-demo');
     mkdirSync(project, { recursive: true });
     transcript = join(project, 'sid-1.jsonl');
+    cache = join(dir, 'cache');
   });
 
-  const run = async (cache: FileUsageCache) => {
-    const usage = new OfficeUsage(
-      [new ClaudeCodeUsage([root], async () => undefined)],
-      undefined,
-      0,
-      cache
-    );
-    const report = await usage.report(Date.now());
-    return report.days[report.days.length - 1];
+  /** A store that notes which months' fingerprints are read. */
+  const store = (seenRead: string[] = []) => {
+    const files = new FileUsageStore('claude', cache);
+    const loadSeen = files.loadSeen.bind(files);
+    files.loadSeen = (month: string) => {
+      seenRead.push(month);
+      return loadSeen(month);
+    };
+    return files;
   };
 
-  it('picks up where the last run left off, priced afresh', async () => {
-    const cache = new FileUsageCache(join(dir, 'cache'));
+  const office = (seenRead?: string[]) =>
+    new OfficeUsage([new ClaudeCodeUsage([root], async () => undefined)], undefined, 0, () =>
+      store(seenRead)
+    );
+
+  const today = async (usage: OfficeUsage) => (await usage.report(Date.now())).days.at(-1)!;
+  const run = (seenRead?: string[]) => today(office(seenRead));
+  const sessions = (day: {
+    projects: Array<{ sessions: Array<{ id: string; requests: number }> }>;
+  }) =>
+    day.projects
+      .flatMap((p) => p.sessions)
+      .map((s) => [s.id, s.requests])
+      .sort();
+
+  it('trusts a transcript untouched since without reading it, priced afresh', async () => {
     writeFileSync(
       transcript,
       assistant('a', 'sid-1') +
+        assistant('b', 'sid-1') +
         `${JSON.stringify({ type: 'custom-title', customTitle: 'Fix the build', sessionId: 'sid-1' })}\n`
     );
-    expect((await run(cache)).requests).toBe(1);
+    // On a whole second, which setting the time back to keeps exactly.
+    utimesSync(transcript, 1_800_000_000, 1_800_000_000);
+    expect((await run()).requests).toBe(2);
 
-    // Only appended to since: what was kept is trusted, and only the new line read.
-    scrambleStart(transcript, 40);
-    appendFileSync(transcript, assistant('b', 'sid-1'));
-    const day = await run(cache);
+    // The same size and time as when it was read: what was kept is shown, not the bytes.
+    scrambleStart(transcript, Infinity);
+    const day = await run();
     expect(day.requests).toBe(2);
     expect(day.cost).toBeCloseTo(0.048);
     expect(day.projects.flatMap((p) => p.sessions).map((s) => s.label)).toEqual(['Fix the build']);
   });
 
-  it('reads a transcript rewritten since again, counting only what it says now', async () => {
-    const cache = new FileUsageCache(join(dir, 'cache'));
-    writeFileSync(transcript, assistant('a', 'sid-1') + assistant('b', 'sid-1'));
-    await run(cache);
-    writeFileSync(
-      transcript,
-      assistant('a', 'sid-1') + assistant('c', 'sid-1') + assistant('d', 'sid-1')
-    );
-    expect((await run(cache)).requests).toBe(3);
+  it('reads on from where it stopped, counting a response split across a restart once', async () => {
+    // A response's first content block, then (after the restart) its second.
+    writeFileSync(transcript, assistant('a', 'sid-1'));
+    expect((await run()).requests).toBe(1);
+    // What was read before is not read again: only what follows the place it stopped.
+    scrambleStart(transcript, 40);
+    appendFileSync(transcript, assistant('a', 'sid-1') + assistant('b', 'sid-1'));
+    expect((await run()).requests).toBe(2);
   });
 
-  it('drops a deleted transcript, keeping what another transcript also holds', async () => {
-    const cache = new FileUsageCache(join(dir, 'cache'));
-    // A resumed session copies the old one's lines into its own transcript.
-    const resumed = join(dirname(transcript), 'sid-2.jsonl');
+  it('reads a rewritten transcript again, counting only what is new in it, and keeping what was', async () => {
     writeFileSync(transcript, assistant('a', 'sid-1') + assistant('b', 'sid-1'));
-    writeFileSync(resumed, assistant('a', 'sid-1') + assistant('c', 'sid-2'));
-    const usage = new OfficeUsage(
-      [new ClaudeCodeUsage([root], async () => undefined)],
-      undefined,
-      0,
-      cache
+    await run();
+    // As long again and more, but not what was read: its last bytes read are not where they were.
+    writeFileSync(
+      transcript,
+      assistant('a', 'sid-1') +
+        assistant('c', 'sid-1', { gitBranch: 'main' }) +
+        assistant('d', 'sid-1')
     );
-    const today = async () => (await usage.report(Date.now())).days.at(-1)!;
-    expect((await today()).requests).toBe(3);
+    // b stays counted (it was made), a is known by its fingerprint, c and d are new.
+    expect((await run()).requests).toBe(4);
+  });
 
+  it("keeps a deleted session's usage in the history", async () => {
+    writeFileSync(transcript, assistant('a', 'sid-1') + assistant('b', 'sid-1'));
+    const usage = office();
+    expect((await today(usage)).requests).toBe(2);
     rmSync(transcript);
-    // In the same run, and in the next one from what was kept.
-    expect((await today()).requests).toBe(2);
-    const day = await run(cache);
-    expect(day.requests).toBe(2);
-    expect(
-      day.projects
-        .flatMap((p) => p.sessions)
-        .map((s) => s.id)
-        .sort()
-    ).toEqual(['claude:sid-1', 'claude:sid-2']);
+    expect((await today(usage)).requests).toBe(2);
+    expect(sessions(await run())).toEqual([['claude:sid-1', 2]]);
+  });
 
-    rmSync(resumed);
-    expect((await run(cache)).requests).toBe(0);
+  it('counts a response a forked session copied once, in the session it was made in', async () => {
+    writeFileSync(transcript, assistant('a', 'sid-1') + assistant('b', 'sid-1'));
+    // A fork copies the old session's lines under its own id.
+    const fork = join(project, 'sid-2.jsonl');
+    writeFileSync(fork, assistant('a', 'sid-2') + assistant('c', 'sid-2'));
+    expect(sessions(await run())).toEqual([
+      ['claude:sid-1', 2],
+      ['claude:sid-2', 1],
+    ]);
+  });
+
+  it("looks for an old response's copy only in the month it was made in", async () => {
+    const october = new Date(Date.UTC(2026, 9, 12, 9)).toISOString();
+    writeFileSync(transcript, assistant('a', 'sid-1', { timestamp: october }));
+    const usage = office();
+    await usage.report(Date.now());
+
+    // A later run: a session forked today from October's, and a new one.
+    writeFileSync(
+      join(project, 'sid-2.jsonl'),
+      assistant('a', 'sid-2', { timestamp: october }) + assistant('c', 'sid-2')
+    );
+    writeFileSync(join(project, 'sid-3.jsonl'), assistant('d', 'sid-3'));
+    const seenRead: string[] = [];
+    const report = await office(seenRead).report(Date.now());
+    expect(report.allTime.requests).toBe(3);
+    expect(new Set(seenRead)).toEqual(new Set([...monthsFor(Date.now()), '2026-10']));
+  });
+
+  it('keeps each session in the month it started', async () => {
+    writeFileSync(transcript, assistant('a', 'sid-1'));
+    await run();
+    const month = monthsFor(statSync(transcript).birthtimeMs).find((m) =>
+      new Date(statSync(transcript).birthtimeMs).toISOString().startsWith(m)
+    );
+    expect(await new FileUsageStore('claude', cache).months()).toEqual([month]);
+  });
+
+  it('adds responses up by day, keeping long prompts apart from short ones', async () => {
+    const reader = new ClaudeCodeUsage([root], async () => undefined);
+    const big = { input_tokens: 150_000, output_tokens: 10 };
+    const haiku = (id: string, usage: Record<string, number>) =>
+      assistant(id, 'sid-1', { message: { id: `msg_${id}`, model: 'claude-haiku-5-5', usage } });
+    writeFileSync(
+      transcript,
+      assistant('a', 'sid-1') +
+        assistant('b', 'sid-1') +
+        haiku('c', big) +
+        haiku('d', big) +
+        haiku('e', { input_tokens: 10, output_tokens: 10 })
+    );
+    await reader.refresh();
+    const rows = [...reader.entries()].map((e) => [e.model, e.requests]);
+    expect(rows).toEqual([
+      ['claude-opus-5-5', 2],
+      ['claude-haiku-5-5', 2],
+      ['claude-haiku-5-5', 1],
+    ]);
+    // Priced as each response would be: two long prompts at the long rate, one short.
+    const usage = new OfficeUsage([reader], undefined, 0);
+    const day = (await usage.report(Date.now())).days.at(-1)!;
+    expect(day.requests).toBe(5);
+    expect(day.cost).toBeCloseTo(
+      0.048 + 2 * (0.15 * 0.5 + 10 * 2.5e-6) + 10 * 0.1e-6 + 10 * 0.5e-6
+    );
   });
 });
 

@@ -49,6 +49,14 @@ export interface UsageEntry {
   fast?: boolean;
   /** The directory the session ran in, when the line says. */
   cwd?: string;
+  /**
+   * How many responses `tokens` add up, when more than one: a day's work
+   * by one agent on one model, kept as one total so a long history adds up
+   * quickly. Their prompts were all on the same side of every long-context
+   * line, and `prompt` is one such size, so they price as each one would.
+   */
+  requests?: number;
+  prompt?: number;
 }
 
 /** What one line of a harness's records says, if anything worth counting. */

@@ -47,6 +47,14 @@ export interface PriceTable {
   models: Readonly<Record<string, Price>>;
 }
 
+/** A response's prompt: every token it read, fresh or cached. */
+export const promptOf = (tokens: TokenCounts): number =>
+  tokens.input + tokens.cacheRead + tokens.cacheWrite5m + tokens.cacheWrite1h;
+
+/** Every long-context line a table draws: prompts over one bill at the long rate. */
+export const longLines = (table: PriceTable): number[] =>
+  Object.values(table.models).flatMap((p) => (p.longAbove !== undefined ? [p.longAbove] : []));
+
 /** An input and output rate, with the usual cache multipliers: writes 1.25x (5m) and 2x (1h), reads 0.1x. */
 export const priced = (input: number, output: number, read = input * 0.1): Price => ({
   input,
@@ -77,18 +85,23 @@ export function priceIn(table: PriceTable, model: string): Price | null {
   return null;
 }
 
-/** What one response's tokens cost, in dollars, or null when the model is unpriced. */
+/**
+ * What one response's tokens cost, in dollars, or null when the model is
+ * unpriced. `prompt` is the size of each response's prompt where `tokens`
+ * add up several responses (whose prompts were all on the same side of the
+ * model's long-context line): left out, `tokens` are one response's.
+ */
 export function costIn(
   table: PriceTable,
   model: string,
   tokens: TokenCounts,
-  fast = false
+  fast = false,
+  prompt = promptOf(tokens)
 ): number | null {
   const base = priceIn(table, model);
   if (!base) {
     return null;
   }
-  const prompt = tokens.input + tokens.cacheRead + tokens.cacheWrite5m + tokens.cacheWrite1h;
   const p = base.long && base.longAbove !== undefined && prompt > base.longAbove ? base.long : base;
   const dollars =
     (tokens.input * p.input +

@@ -1,15 +1,26 @@
 import {
   UsageAdapter,
   UsageEntry,
+  UsageFact,
   UsageLineContext,
   UsageReport,
   buildUsageReport,
+  longLines,
+  promptOf,
 } from '@agentopia/core';
 import { stat } from 'node:fs/promises';
 import { basename } from 'node:path';
 
-import { UsageCache, UsageSnapshot } from './cache';
-import { JsonlFollower } from './follow';
+import {
+  DayUsage,
+  TranscriptUsage,
+  UsageMonth,
+  UsageStore,
+  fingerprint,
+  packSeen,
+  unpackSeen,
+} from './cache';
+import { FileStat, JsonlFollower } from './follow';
 import { PriceSource, bundledPrices } from './prices';
 
 /**
@@ -20,8 +31,9 @@ import { PriceSource, bundledPrices } from './prices';
  * follow them), over the harness's usage adapter in core, the pure half
  * (what a line means). The office adds every reader's entries up into one
  * report. Nothing leaves the machine: the report goes only to the office
- * server's own 127.0.0.1 page. What has been read is kept in agentopia's own
- * cache (`cache.ts`), so a restart reads only what was written since.
+ * server's own 127.0.0.1 page. What has been counted is kept for good in
+ * agentopia's own cache (`cache.ts`; why it works the way it does is in
+ * `README.md` beside it), so a restart reads only what was written since.
  *
  * To add a harness: a `UsageAdapter` in `packages/core/src/usage/adapters/`,
  * a reader here (usually a `JsonlUsageReader` saying which files to follow),
@@ -34,15 +46,17 @@ export interface UsageReader {
   readonly harness: string;
   /** Read whatever is new since the last refresh. Never throws. */
   refresh(): Promise<void>;
-  /** Every response read so far, each once. */
+  /** Everything counted so far, as entries: each a response, or several added up. */
   entries(): Iterable<UsageEntry>;
   /** A session's name, and the project it ran in, for its row. */
   sessionLabel(session: string): { label: string; detail?: string };
-  /** Everything read so far, to pick up from after a restart; left out, nothing is kept. */
-  snapshot?(): UsageSnapshot;
-  /** Pick up from a snapshot, before the first refresh. */
-  restore?(snapshot: UsageSnapshot): void;
-  /** Grows whenever anything new is read: a snapshot is worth keeping again once it moves. */
+  /** Prompt sizes past which some model bills at its long-context rate, for a reader that adds responses up. */
+  priceLines?(lines: number[]): void;
+  /** Pick up what was kept, before the first refresh; left out, nothing is kept. */
+  open?(store: UsageStore): Promise<void>;
+  /** Keep what changed since the last save. */
+  save?(): Promise<void>;
+  /** Grows whenever anything new is counted: worth saving again once it moves. */
   readonly progress?: number;
 }
 
@@ -50,38 +64,123 @@ export interface UsageReader {
 export interface UsageFile {
   path: string;
   context?: UsageLineContext;
+  /** The session the file belongs to (a subagent's transcript, its parent session's). */
+  owner?: string;
 }
+
+/**
+ * Which files a refresh wants. A full scan wants every one; a quick one only
+ * those that changed lately (`recent`), as an office with years of sessions
+ * has far too many to look at every few seconds.
+ */
+export interface FileScan {
+  full: boolean;
+  /** Whether a file is new, or changed within `RECENT_MS`. */
+  recent(path: string): boolean;
+}
+
+/** A file changed within this long is looked at on every refresh; older ones on full scans. */
+export const RECENT_MS = 60 * 60_000;
+/** Every file is looked at again at least this often (a full scan). */
+export const FULL_SCAN_MS = 10 * 60_000;
+
+/**
+ * Prompt sizes rows are always split at, whatever today's prices say, so a
+ * long-context tier added later still prices rows read before it exactly
+ * (as long as its line is one of these). The prices' own lines are added.
+ */
+export const PROMPT_LINES = [
+  32_000, 64_000, 100_000, 128_000, 200_000, 256_000, 272_000, 400_000, 500_000, 1_000_000,
+];
+
+/**
+ * A copy of a response can carry a later line's time than the one first
+ * counted (a long response is written as several lines over minutes): one
+ * this close to a month's edge is looked for in the month beside it too.
+ */
+export const MONTH_EDGE_MS = 10 * 60_000;
+
+/** One transcript as it is read. */
+interface Transcript {
+  session: string;
+  started: number;
+  /** By `rowKey`. */
+  days: Map<string, DayUsage>;
+  /** The month it was last kept in, if it was. */
+  keptIn?: string;
+}
+
+const two = (n: number): string => String(n).padStart(2, '0');
+/** The local day a time falls on, `YYYY-MM-DD`. */
+const localDay = (ts: number): string => {
+  const d = new Date(ts);
+  return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
+};
+/** Noon on a local day: the time a row is reported at, so it lands on its day in any zone. */
+const localNoon = (day: string): number => {
+  const [y, m, d] = day.split('-').map(Number);
+  return new Date(y, m - 1, d, 12).getTime();
+};
+/** The UTC month a time falls in, `YYYY-MM`. */
+const utcMonth = (ts: number): string => {
+  const d = new Date(ts);
+  return `${d.getUTCFullYear()}-${two(d.getUTCMonth() + 1)}`;
+};
+/** The months whose fingerprints a response made at `ts` may be among. */
+export const monthsFor = (ts: number): string[] => {
+  const months = new Set([
+    utcMonth(ts - MONTH_EDGE_MS),
+    utcMonth(ts),
+    utcMonth(ts + MONTH_EDGE_MS),
+  ]);
+  return [...months];
+};
 
 /**
  * A reader for a harness that logs to append-only JSONL files, which is all
  * of them so far: say which files (`files`), and optionally where to find a
- * name for a session that names none itself (`nameOf`). Following, keeping
- * one entry per key, and naming sessions are done here.
+ * name for a session that names none itself (`nameOf`).
+ *
+ * Each response is counted once, in the first transcript it is read from,
+ * however many transcripts hold it (a forked or resumed session copies the
+ * old one's): its fingerprint is looked for in the fingerprints of the
+ * month it was made in. Counted responses are added up as they are read, a
+ * row per transcript, day, agent and model (`DayUsage`), so a report adds up
+ * rows, not every response; and kept for good, so a session whose
+ * transcript is deleted stays in the history.
  */
 export abstract class JsonlUsageReader implements UsageReader {
   private follower = new JsonlFollower();
-  private byKey = new Map<string, UsageEntry>();
-  /**
-   * Which files each response was read from (a resumed session copies
-   * earlier lines into its new transcript, so some are in several), and the
-   * other way round: a response is forgotten once no file on disk has it.
-   */
-  private sources = new Map<string, string[]>();
-  private byFile = new Map<string, Set<string>>();
+  private transcripts = new Map<string, Transcript>();
+  /** Each session's start: its earliest transcript's. */
+  private starts = new Map<string, number>();
   private titles = new Map<string, string>();
   private cwds = new Map<string, string>();
   /** Names found elsewhere, looked up once per session (undefined: none). */
   private named = new Map<string, string | undefined>();
+  /** Fingerprints of counted responses, by the month they were made in: loaded when needed. */
+  private seen = new Map<string, Set<string>>();
+  private loading = new Map<string, Promise<void>>();
+  private dirtySeen = new Set<string>();
+  private dirtyMonths = new Set<string>();
+  private store: UsageStore | null = null;
   private refreshing: Promise<void> | null = null;
+  private lines = PROMPT_LINES;
+  private scannedAt = -Infinity;
+  private changes = 0;
 
-  constructor(protected readonly adapter: UsageAdapter) {}
+  constructor(
+    protected readonly adapter: UsageAdapter,
+    private readonly fullScanMs = FULL_SCAN_MS,
+    private readonly now: () => number = Date.now
+  ) {}
 
   get harness(): string {
     return this.adapter.harness;
   }
 
   /** The files to follow now: every refresh lists them again, so new ones are picked up. */
-  protected abstract files(): AsyncIterable<UsageFile>;
+  protected abstract files(scan: FileScan): AsyncIterable<UsageFile>;
 
   /** A name for a session whose records give it none. */
   protected nameOf(_session: string): Promise<string | undefined> {
@@ -97,40 +196,45 @@ export abstract class JsonlUsageReader implements UsageReader {
     return this.refreshing;
   }
 
-  entries(): Iterable<UsageEntry> {
-    return this.byKey.values();
+  *entries(): Iterable<UsageEntry> {
+    const harness = this.harness;
+    for (const [path, t] of this.transcripts) {
+      for (const [key, d] of t.days) {
+        yield {
+          harness,
+          key: `${path}#${key}`,
+          ts: localNoon(d.day),
+          session: d.session,
+          agent: d.agent,
+          model: d.model,
+          tokens: d.tokens,
+          ...(d.fast ? { fast: true } : {}),
+          // A session's work is its project's, wherever it has since cd'd to.
+          cwd: this.cwds.get(d.session),
+          requests: d.requests,
+          prompt: d.prompt,
+        };
+      }
+    }
   }
 
-  /** How many responses have been read, for tests and diagnostics. */
+  /** How many responses have been counted, for tests and diagnostics. */
   get size(): number {
-    return this.byKey.size;
+    let n = 0;
+    for (const t of this.transcripts.values()) {
+      for (const d of t.days.values()) {
+        n += d.requests;
+      }
+    }
+    return n;
   }
 
   get progress(): number {
-    return this.follower.read;
+    return this.changes;
   }
 
-  snapshot(): UsageSnapshot {
-    const entries = [...this.byKey.values()];
-    return {
-      entries,
-      sources: entries.map((e) => this.sources.get(e.key) ?? []),
-      titles: [...this.titles],
-      cwds: [...this.cwds],
-      files: this.follower.places(),
-    };
-  }
-
-  restore(snapshot: UsageSnapshot): void {
-    snapshot.entries.forEach((entry, i) => {
-      this.byKey.set(entry.key, entry);
-      for (const path of snapshot.sources[i] ?? []) {
-        this.source(entry.key, path);
-      }
-    });
-    this.titles = new Map(snapshot.titles);
-    this.cwds = new Map(snapshot.cwds);
-    this.follower.restore(snapshot.files);
+  priceLines(lines: number[]): void {
+    this.lines = [...new Set([...PROMPT_LINES, ...lines])].sort((a, b) => a - b);
   }
 
   sessionLabel(session: string): { label: string; detail?: string } {
@@ -141,30 +245,128 @@ export abstract class JsonlUsageReader implements UsageReader {
     return { label, detail: project };
   }
 
+  async open(store: UsageStore): Promise<void> {
+    this.store = store;
+    const places = new Map<string, TranscriptUsage>();
+    for (const month of await store.months()) {
+      const data = await store.loadMonth(month);
+      for (const kept of data?.transcripts ?? []) {
+        // Kept twice (its session's start moved): the one read further is the newer.
+        if ((places.get(kept.path)?.offset ?? -1) >= kept.offset) {
+          continue;
+        }
+        this.transcripts.set(kept.path, {
+          session: kept.session,
+          started: kept.started,
+          days: new Map(kept.days.map((d) => [this.rowKey(d), d])),
+          keptIn: month,
+        });
+        this.startAt(kept.session, kept.started);
+        places.set(kept.path, kept);
+      }
+      for (const [session, title] of data?.titles ?? []) {
+        this.titles.set(session, title);
+      }
+      for (const [session, cwd] of data?.cwds ?? []) {
+        this.cwds.set(session, cwd);
+      }
+    }
+    this.follower.restore([...places.values()]);
+  }
+
+  async save(): Promise<void> {
+    const store = this.store;
+    if (!store) {
+      return;
+    }
+    const months = this.dirtyMonths;
+    const seen = this.dirtySeen;
+    this.dirtyMonths = new Set();
+    this.dirtySeen = new Set();
+    const byMonth = new Map<string, Array<[string, Transcript]>>();
+    for (const entry of this.transcripts) {
+      const month = this.monthOf(entry[1]);
+      if (entry[1].keptIn !== month) {
+        if (entry[1].keptIn) {
+          months.add(entry[1].keptIn);
+        }
+        months.add(month);
+      }
+      const list = byMonth.get(month) ?? [];
+      list.push(entry);
+      byMonth.set(month, list);
+    }
+    for (const month of months) {
+      const list = byMonth.get(month) ?? [];
+      const sessions = new Set(list.map(([, t]) => t.session));
+      const transcripts: TranscriptUsage[] = list.flatMap(([path, t]) => {
+        const place = this.follower.place(path);
+        t.keptIn = month;
+        return place
+          ? [{ ...place, session: t.session, started: t.started, days: [...t.days.values()] }]
+          : [];
+      });
+      const data: UsageMonth = {
+        transcripts,
+        titles: [...this.titles].filter(([s]) => sessions.has(s)),
+        cwds: [...this.cwds].filter(([s]) => sessions.has(s)),
+      };
+      await store.saveMonth(month, data);
+    }
+    for (const month of seen) {
+      await store.saveSeen(month, packSeen(this.seen.get(month) ?? []));
+    }
+  }
+
+  /** The month a transcript is kept in: the one its session started in. */
+  private monthOf(t: Transcript): string {
+    return utcMonth(this.starts.get(t.session) ?? t.started);
+  }
+
+  private startAt(session: string, started: number): void {
+    const was = this.starts.get(session);
+    if (was === undefined || started < was) {
+      this.starts.set(session, started);
+    }
+  }
+
   private async read(): Promise<void> {
     try {
-      const listed = new Set<string>();
-      for await (const file of this.files()) {
-        listed.add(file.path);
-        await this.follower.follow(
-          file.path,
-          (line) => this.take(line, file.context, file.path),
-          () => this.drop(file.path)
-        );
-      }
-      // A transcript deleted (Claude Code's cleanup, say) takes its responses
-      // with it, so the ledger never counts a session that is no longer there.
-      // Only one that is really gone: a listing that failed proves nothing.
-      for (const path of new Set([...this.byFile.keys(), ...this.follower.paths()])) {
-        if (!listed.has(path) && !(await exists(path))) {
-          this.drop(path);
-          this.follower.forget(path);
+      const now = this.now();
+      const full = now - this.scannedAt >= this.fullScanMs;
+      const recent = (path: string): boolean => {
+        const at = this.follower.changedAt(path);
+        return at === undefined || now - at < RECENT_MS;
+      };
+      const listed: UsageFile[] = [];
+      for await (const file of this.files({ full, recent })) {
+        // A quick scan looks only at what changed lately.
+        if (full || recent(file.path)) {
+          listed.push(file);
         }
       }
-      for (const entry of this.byKey.values()) {
-        const id = entry.session;
-        if (!this.titles.has(id) && !this.named.has(id)) {
-          this.named.set(id, await this.nameOf(id));
+      const pending: Array<{ file: UsageFile; st: FileStat & { birthtimeMs: number } }> = [];
+      for (let i = 0; i < listed.length; i += STAT_BATCH) {
+        const batch = listed.slice(i, i + STAT_BATCH);
+        const stats = await Promise.all(batch.map((f) => stat(f.path).catch(() => null)));
+        stats.forEach((st, j) => {
+          if (st && this.follower.pending(batch[j].path, st)) {
+            pending.push({ file: batch[j], st });
+          }
+        });
+      }
+      // Oldest first, so a response copied into a later transcript counts
+      // in the one it was first written to.
+      pending.sort((a, b) => born(a.st) - born(b.st));
+      for (const { file, st } of pending) {
+        await this.follow(file, st);
+      }
+      if (full) {
+        this.scannedAt = now;
+      }
+      for (const session of this.starts.keys()) {
+        if (!this.titles.has(session) && !this.named.has(session)) {
+          this.named.set(session, await this.nameOf(session));
         }
       }
     } catch {
@@ -172,64 +374,123 @@ export abstract class JsonlUsageReader implements UsageReader {
     }
   }
 
-  /** Note that a response was read from a file. */
-  private source(key: string, path: string): void {
-    const paths = this.sources.get(key);
-    if (!paths) {
-      this.sources.set(key, [path]);
-    } else if (!paths.includes(path)) {
-      paths.push(path);
+  private async follow(file: UsageFile, st: FileStat & { birthtimeMs: number }): Promise<void> {
+    const facts: UsageFact[] = [];
+    // A file rewritten since is read again from its start; what it held
+    // before stays counted, and what it holds again is known by fingerprint.
+    await this.follower.follow(
+      file.path,
+      (line) => {
+        const fact = this.adapter.read(line, file.context);
+        if (fact) {
+          facts.push(fact);
+        }
+      },
+      undefined,
+      st
+    );
+    let t = this.transcripts.get(file.path);
+    if (!t) {
+      const session = file.owner ?? firstSession(facts) ?? basename(file.path);
+      t = { session, started: born(st), days: new Map() };
+      this.transcripts.set(file.path, t);
+      this.startAt(session, t.started);
     }
-    let keys = this.byFile.get(path);
-    if (!keys) {
-      keys = new Set();
-      this.byFile.set(path, keys);
+    // A place moved: worth keeping, even with nothing counted.
+    this.dirtyMonths.add(this.monthOf(t));
+    this.changes += 1;
+    const months = new Set(facts.flatMap((f) => (f.kind === 'usage' ? monthsFor(f.entry.ts) : [])));
+    await Promise.all([...months].map((m) => this.loadSeen(m)));
+    for (const fact of facts) {
+      this.take(fact, t);
     }
-    keys.add(key);
   }
 
-  /** Forget what a file said: each response it held goes, unless another file holds it too. */
-  private drop(path: string): void {
-    for (const key of this.byFile.get(path) ?? []) {
-      const rest = (this.sources.get(key) ?? []).filter((p) => p !== path);
-      if (rest.length > 0) {
-        this.sources.set(key, rest);
-      } else {
-        this.sources.delete(key);
-        this.byKey.delete(key);
-      }
+  /** A month's fingerprints, read from the store the first time they are wanted. */
+  private loadSeen(month: string): Promise<void> {
+    let loading = this.loading.get(month);
+    if (!loading) {
+      loading = (async () => {
+        const kept = this.store ? unpackSeen(await this.store.loadSeen(month)) : [];
+        const set = this.seen.get(month) ?? new Set<string>();
+        kept.forEach((fp) => set.add(fp));
+        this.seen.set(month, set);
+      })();
+      this.loading.set(month, loading);
     }
-    this.byFile.delete(path);
+    return loading;
   }
 
-  private take(line: string, context: UsageLineContext | undefined, path: string): void {
-    const fact = this.adapter.read(line, context);
-    if (fact?.kind === 'usage') {
-      const { entry } = fact;
-      this.source(entry.key, path);
-      if (entry.cwd && !this.cwds.has(entry.session)) {
-        this.cwds.set(entry.session, entry.cwd);
+  /** Which row a response adds to: its day, session, agent, model, speed and side of every line. */
+  private rowKey(
+    d: Pick<DayUsage, 'day' | 'session' | 'agent' | 'model' | 'fast' | 'prompt'>
+  ): string {
+    let below = 0;
+    for (const line of this.lines) {
+      if (d.prompt > line) {
+        below = line;
       }
-      if (!this.byKey.has(entry.key)) {
-        // A session's work is its project's, wherever it has since cd'd to:
-        // every entry takes the directory the session was first seen in.
-        this.byKey.set(entry.key, { ...entry, cwd: this.cwds.get(entry.session) ?? entry.cwd });
-      }
-    } else if (fact?.kind === 'title') {
+    }
+    return [d.day, d.session, d.agent, d.model, d.fast ? 1 : 0, below].join('\u0000');
+  }
+
+  private take(fact: UsageFact, t: Transcript): void {
+    if (fact.kind === 'title') {
       this.titles.set(fact.session, fact.title);
+      return;
     }
+    const { entry } = fact;
+    if (entry.cwd && !this.cwds.has(entry.session)) {
+      // Every row takes the directory its session was first seen in.
+      this.cwds.set(entry.session, entry.cwd);
+    }
+    const fp = fingerprint(entry.key);
+    if (monthsFor(entry.ts).some((m) => this.seen.get(m)?.has(fp))) {
+      return;
+    }
+    const month = utcMonth(entry.ts);
+    this.seen.get(month)?.add(fp);
+    this.dirtySeen.add(month);
+    const prompt = promptOf(entry.tokens);
+    const row = {
+      day: localDay(entry.ts),
+      session: entry.session,
+      agent: entry.agent,
+      model: entry.model,
+      ...(entry.fast ? { fast: true } : {}),
+      prompt,
+    };
+    const key = this.rowKey(row);
+    const day = t.days.get(key);
+    if (!day) {
+      t.days.set(key, { ...row, tokens: { ...entry.tokens }, requests: 1 });
+      return;
+    }
+    const k = day.tokens;
+    k.input += entry.tokens.input;
+    k.output += entry.tokens.output;
+    k.cacheWrite5m += entry.tokens.cacheWrite5m;
+    k.cacheWrite1h += entry.tokens.cacheWrite1h;
+    k.cacheRead += entry.tokens.cacheRead;
+    day.requests += 1;
   }
 }
 
-async function exists(path: string): Promise<boolean> {
-  try {
-    await stat(path);
-    return true;
-  } catch (err) {
-    // Only a file that is not there is gone; one that cannot be read now may be back.
-    return (err as { code?: string }).code !== 'ENOENT';
+/** How many files are stat'd at once. */
+const STAT_BATCH = 64;
+
+/** When a file was made, where the system says (else when it last changed). */
+const born = (st: { birthtimeMs: number; mtimeMs: number }): number =>
+  st.birthtimeMs > 0 ? st.birthtimeMs : st.mtimeMs;
+
+const firstSession = (facts: UsageFact[]): string | undefined => {
+  for (const f of facts) {
+    if (f.kind === 'usage') {
+      return f.entry.session;
+    }
   }
-}
+  return undefined;
+};
 
 /** The source of a usage report, so the server can be tested without any records. */
 export interface UsageSource {
@@ -239,24 +500,24 @@ export interface UsageSource {
 /** A refresh within this long of the last one reuses it. */
 export const USAGE_REFRESH_MS = 15_000;
 
-/** What has been read is written to the cache at most this often (a restart reads the rest again). */
-export const USAGE_SAVE_MS = 5 * 60_000;
+/** What has been counted is written to the store at most this often (a restart reads the rest again). */
+export const USAGE_SAVE_MS = 60_000;
 
 /** Every harness's usage, added up into one report. */
 export class OfficeUsage implements UsageSource {
   private refreshedAt = -Infinity;
   private refreshing: Promise<void> | null = null;
   private readonly byHarness: Map<string, UsageReader>;
-  private restored = false;
+  private opened = false;
   /** Each reader's progress when last kept, and when that was. */
   private saved = new Map<string, { progress: number; at: number }>();
 
-  /** `cache`: where what has been read is kept between runs; left out, every run reads it all. */
+  /** `stores`: where each harness's counts are kept between runs; left out, every run reads it all. */
   constructor(
     private readonly readers: UsageReader[],
     private readonly prices: PriceSource = bundledPrices,
     private readonly refreshMs = USAGE_REFRESH_MS,
-    private readonly cache: UsageCache | null = null
+    private readonly stores: ((harness: string) => UsageStore) | null = null
   ) {
     this.byHarness = new Map(readers.map((r) => [r.harness, r]));
   }
@@ -288,29 +549,37 @@ export class OfficeUsage implements UsageSource {
   }
 
   private async refresh(now: number): Promise<void> {
-    if (!this.restored) {
-      this.restored = true;
-      await Promise.all(this.readers.map((r) => this.restore(r, now)));
+    if (!this.opened) {
+      this.opened = true;
+      const stores = this.stores;
+      if (stores) {
+        await Promise.all(
+          this.readers.map(async (r) => {
+            await r.open?.(stores(r.harness));
+            // Whatever the first read counts is kept straight away.
+            this.saved.set(r.harness, { progress: r.progress ?? 0, at: -Infinity });
+          })
+        );
+      }
     }
+    this.priceLines();
     await Promise.all([...this.readers.map((r) => r.refresh()), this.prices.refresh(now)]);
+    this.priceLines();
     this.refreshedAt = now;
     await Promise.all(this.readers.map((r) => this.save(r, now)));
   }
 
-  private async restore(reader: UsageReader, now: number): Promise<void> {
-    if (!this.cache || !reader.restore) {
-      return;
-    }
-    const snapshot = await this.cache.load(reader.harness);
-    if (snapshot) {
-      reader.restore(snapshot);
-      this.saved.set(reader.harness, { progress: reader.progress ?? 0, at: now });
+  /** Tell each reader where its prices' long-context lines are. */
+  private priceLines(): void {
+    for (const reader of this.readers) {
+      const table = this.prices.tableFor(reader.harness);
+      reader.priceLines?.(table ? longLines(table) : []);
     }
   }
 
-  /** Keep what a reader has read, once it has moved on and a while has passed (or nothing is kept yet). */
+  /** Keep what a reader has counted, once it has moved on and a while has passed (or it never saved). */
   private async save(reader: UsageReader, now: number): Promise<void> {
-    if (!this.cache || !reader.snapshot) {
+    if (!this.stores || !reader.save) {
       return;
     }
     const progress = reader.progress ?? 0;
@@ -319,6 +588,6 @@ export class OfficeUsage implements UsageSource {
       return;
     }
     this.saved.set(reader.harness, { progress, at: now });
-    await this.cache.save(reader.harness, reader.snapshot());
+    await reader.save();
   }
 }
