@@ -1,13 +1,13 @@
 import type { BaseLayoutProps } from 'fumadocs-ui/layouts/shared';
 
-import { SITE_URL, appName, gitConfig } from './shared';
+import { BASE_PATH, SITE_URL, appName, gitConfig } from './shared';
 
 export function baseOptions(): BaseLayoutProps {
   return {
     nav: {
       title: (
         <>
-          <img src="/logo.svg" alt="" width={22} height={22} />
+          <img src={`${BASE_PATH}/logo.svg`} alt="" width={22} height={22} />
           <span className="font-semibold">{appName}</span>
         </>
       ),

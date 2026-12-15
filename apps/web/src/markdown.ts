@@ -3,6 +3,7 @@ import {
   CONTACT_EMAIL,
   COPYRIGHT_HOLDER,
   DESCRIPTION,
+  DOCS_PATH,
   GITHUB_URL,
   LINKEDIN_URL,
   NPM_URL,
@@ -37,6 +38,10 @@ export function llmsTxt(): string {
       ...ABOUT,
       `${TITLE} is free and open source (MIT). It is made by ${COPYRIGHT_HOLDER}; write to ${CONTACT_EMAIL}.`,
       ['## Pages', ...pages].join('\n'),
+      [
+        '## Docs',
+        `- [Docs](${absoluteUrl(`${DOCS_PATH}/llms.txt`)}): installing Agentopia, a tour of the office, how it works underneath, and every command, each page with its markdown`,
+      ].join('\n'),
       [
         '## Source',
         `- [GitHub repository](${GITHUB_URL}): the code, with its README, ARCHITECTURE.md and ROADMAP.md`,

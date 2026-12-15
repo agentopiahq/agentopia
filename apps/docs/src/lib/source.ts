@@ -2,7 +2,7 @@ import { llms, loader } from 'fumadocs-core/source';
 import { metaSchema, pageSchema } from 'fumadocs-core/source/schema';
 import { defineDocs } from 'fumadocs-mdx/macro';
 
-import { docsRoute } from './shared';
+import { DOCS_URL, absoluteDocsUrl, docsRoute } from './shared';
 
 const docs = defineDocs({
   dir: 'content/docs',
@@ -17,7 +17,9 @@ export const source = loader({
 
 /** `llms.txt`, `llms-full.txt` and each page's markdown twin. */
 export const docsLlms = llms(source, {
-  renderPage: async (page) => `# ${page.data.title} (${page.url})
+  // Links read anywhere: absolute, on the website.
+  renderUrl: (node) => `${DOCS_URL}${node.url}`,
+  renderPage: async (page) => `# ${page.data.title} (${absoluteDocsUrl(page.url)})
 
 ${await page.data.getText('processed')}`,
 });

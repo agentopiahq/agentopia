@@ -11,7 +11,7 @@ import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 
 import { getMDXComponents } from '@/components/mdx';
-import { gitConfig } from '@/lib/shared';
+import { BASE_PATH, absoluteDocsUrl, gitConfig, markdownRoute } from '@/lib/shared';
 import { source } from '@/lib/source';
 
 export default async function Page(props: PageProps<'/[[...slug]]'>) {
@@ -22,8 +22,8 @@ export default async function Page(props: PageProps<'/[[...slug]]'>) {
   }
 
   const { body: MDX, toc } = await page.data.load();
-  // The home page's markdown twin is `/index.md`.
-  const markdownUrl = page.url === '/' ? '/index.md' : `${page.url}.md`;
+  // Fetched by the copy button, so with the base path.
+  const markdownUrl = `${BASE_PATH}${markdownRoute(page.url)}`;
 
   return (
     <DocsPage toc={toc} full={page.data.full}>
@@ -53,5 +53,12 @@ export async function generateMetadata(props: PageProps<'/[[...slug]]'>): Promis
   if (!page) {
     notFound();
   }
-  return { title: page.data.title, description: page.data.description };
+  return {
+    title: page.data.title,
+    description: page.data.description,
+    alternates: {
+      canonical: absoluteDocsUrl(page.url),
+      types: { 'text/markdown': absoluteDocsUrl(markdownRoute(page.url)) },
+    },
+  };
 }

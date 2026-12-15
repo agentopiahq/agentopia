@@ -71,6 +71,7 @@ describe('robotsTxt', () => {
       2
     );
     expect(text).toContain(`Sitemap: ${FULL_WEBSITE_URL}/sitemap.xml`);
+    expect(text).toContain(`Sitemap: ${FULL_WEBSITE_URL}/docs/sitemap.xml`);
   });
 });
 
@@ -148,11 +149,14 @@ describe('structuredData', () => {
 describe('content', () => {
   const read = (file: string) => fs.readFileSync(path.join(process.cwd(), file), 'utf8');
 
+  /** A page of the docs app (apps/docs), served on this site under /docs. */
+  const readDocs = (page: string) => read(`../docs/content/docs/${page}.mdx`);
+
   it.each(ABOUT.map((paragraph, i) => [i + 1, paragraph]))(
     'says paragraph %i of ABOUT on the home, about and docs pages',
     (_, paragraph) => {
       expect(read(PAGES['/'].markdown)).toContain(paragraph);
-      expect(read(PAGES['/docs'].markdown)).toContain(paragraph);
+      expect(readDocs('index')).toContain(paragraph);
     }
   );
 
@@ -173,7 +177,7 @@ describe('content', () => {
     'shows `%s` on the home page and in the docs',
     (command) => {
       expect(read(PAGES['/'].markdown)).toContain(command);
-      expect(read(PAGES['/docs'].markdown)).toContain(command);
+      expect(readDocs('get-started')).toContain(command);
     }
   );
 

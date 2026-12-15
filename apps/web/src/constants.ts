@@ -45,6 +45,13 @@ export const DOMAIN = 'agentopia.town';
 export const FULL_WEBSITE_URL = `https://www.${DOMAIN}`;
 export const CONTACT_EMAIL = `contact@${DOMAIN}`;
 
+/**
+ * The docs: their own app (apps/docs), served on this site at this path by a
+ * rewrite (next.config.js). Link to it with a plain `<a>`, not `next/link`:
+ * it is another app, so the page has to load in full.
+ */
+export const DOCS_PATH = '/docs';
+
 export const GITHUB_URL = 'https://github.com/agentopiahq/agentopia';
 /** The office, pictured, still: the social card's picture (the READMEs show it moving, as a GIF). */
 export const OFFICE_IMAGE_URL =

@@ -4,6 +4,7 @@ import {
   CONTACT_EMAIL,
   COPYRIGHT_HOLDER,
   DESCRIPTION,
+  DOCS_PATH,
   FULL_WEBSITE_URL,
   GITHUB_URL,
   LINKEDIN_URL,
@@ -51,17 +52,6 @@ export const PAGES = {
     summary: 'the home page overview as a plain page, with who makes Agentopia',
     markdown: 'src/content/home.md',
     published: '2026-11-16',
-    modified: '2026-11-19',
-  },
-  '/docs': {
-    title: 'Docs',
-    name: 'Docs',
-    description:
-      'How to install Agentopia and use the agentopia command: start, status, stop, watch, install, uninstall, update and doctor, how it updates itself, where recordings are kept, and troubleshooting.',
-    summary:
-      'installing Agentopia, every agentopia command and option, how sessions are recorded, where files are kept, and troubleshooting',
-    markdown: 'src/content/docs.md',
-    published: '2026-11-19',
     modified: '2026-11-19',
   },
   '/privacy': {
@@ -189,7 +179,11 @@ export function robotsTxt(): string {
     '# AI training crawlers: allowed on purpose.',
     group(TRAINING_CRAWLERS),
     `Host: ${FULL_WEBSITE_URL}`,
-    `Sitemap: ${absoluteUrl('/sitemap.xml')}\n`,
+    // The docs (another app, under DOCS_PATH) keep their own sitemap.
+    [
+      `Sitemap: ${absoluteUrl('/sitemap.xml')}`,
+      `Sitemap: ${absoluteUrl(`${DOCS_PATH}/sitemap.xml`)}\n`,
+    ].join('\n'),
   ].join('\n\n');
 }
 

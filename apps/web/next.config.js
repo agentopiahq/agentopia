@@ -6,6 +6,17 @@ const FRAME_ANCESTORS = [
   'http://localhost:*',
 ];
 
+/**
+ * The docs app (apps/docs), served under /docs by the rewrites below: its own
+ * Vercel deployment in production, its dev server (`yarn --cwd apps/docs dev`)
+ * locally. It has `basePath: '/docs'`, so paths pass through unchanged.
+ */
+const DOCS_ORIGIN =
+  process.env.DOCS_ORIGIN ??
+  (process.env.NODE_ENV === 'production'
+    ? 'https://agentopia-docs.vercel.app'
+    : 'http://localhost:3002');
+
 /** @type {import('next').NextConfig} */
 module.exports = {
   transpilePackages: ['@agentopia/lib', '@agentopia/viewer', '@agentopia/core'],
@@ -13,12 +24,18 @@ module.exports = {
   // The office's bottom corners hold its credits and controls.
   devIndicators: { position: 'top-right' },
   pageExtensions: ['js', 'jsx', 'md', 'mdx', 'ts', 'tsx'],
+  async redirects() {
+    // The one-page docs' markdown twin, from before the docs were their own app.
+    return [{ source: '/docs.md', destination: '/docs/index.md', permanent: true }];
+  },
   async rewrites() {
     return [
       {
         source: '/s/:slug*',
         destination: '/api/script/:slug*',
       },
+      { source: '/docs', destination: `${DOCS_ORIGIN}/docs` },
+      { source: '/docs/:path*', destination: `${DOCS_ORIGIN}/docs/:path*` },
     ];
   },
   headers: async () => [

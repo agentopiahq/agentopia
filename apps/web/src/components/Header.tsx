@@ -7,12 +7,13 @@ import Link from 'next/link';
 import { useState } from 'react';
 
 import { Logo } from '@/components/Logo';
-import { GITHUB_URL, TITLE } from '@/constants';
+import { DOCS_PATH, GITHUB_URL, TITLE } from '@/constants';
 
+/** `app`: a page of this app, which `next/link` can reach without a full load (the docs are another app). */
 const navigation = [
-  { name: 'About', href: '/about', external: false },
-  { name: 'Docs', href: '/docs', external: false },
-  { name: 'GitHub', href: GITHUB_URL, external: true },
+  { name: 'About', href: '/about', external: false, app: true },
+  { name: 'Docs', href: DOCS_PATH, external: false, app: false },
+  { name: 'GitHub', href: GITHUB_URL, external: true, app: false },
 ];
 
 /** Off-site links open in a new tab and say so with an icon. */
@@ -39,17 +40,20 @@ export default function Header() {
           </Link>
         </div>
         <div className="hidden text-gray-600 hover:text-gray-900 lg:flex lg:gap-x-12">
-          {navigation.map((item) => (
-            <Link
-              key={item.name}
-              href={item.href}
-              {...linkProps(item.external)}
-              className="inline-flex items-center gap-x-1.5 font-semibold leading-6 text-slate-700"
-            >
-              {item.name}
-              {item.external && <ExternalIcon />}
-            </Link>
-          ))}
+          {navigation.map(({ app, ...item }) => {
+            const Anchor = app ? Link : 'a';
+            return (
+              <Anchor
+                key={item.name}
+                href={item.href}
+                {...linkProps(item.external)}
+                className="inline-flex items-center gap-x-1.5 font-semibold leading-6 text-slate-700"
+              >
+                {item.name}
+                {item.external && <ExternalIcon />}
+              </Anchor>
+            );
+          })}
         </div>
         <div className="flex lg:hidden">
           <button
@@ -83,17 +87,20 @@ export default function Header() {
           <div className="mt-6 flow-root">
             <div className="-my-6 divide-y divide-gray-500/10">
               <div className="space-y-2 py-6">
-                {navigation.map((item) => (
-                  <Link
-                    key={item.name}
-                    href={item.href}
-                    {...linkProps(item.external)}
-                    className="-mx-3 flex items-center gap-x-1.5 rounded-lg px-3 py-2 text-base font-semibold leading-7 text-gray-900 hover:bg-gray-50"
-                  >
-                    {item.name}
-                    {item.external && <ExternalIcon />}
-                  </Link>
-                ))}
+                {navigation.map(({ app, ...item }) => {
+                  const Anchor = app ? Link : 'a';
+                  return (
+                    <Anchor
+                      key={item.name}
+                      href={item.href}
+                      {...linkProps(item.external)}
+                      className="-mx-3 flex items-center gap-x-1.5 rounded-lg px-3 py-2 text-base font-semibold leading-7 text-gray-900 hover:bg-gray-50"
+                    >
+                      {item.name}
+                      {item.external && <ExternalIcon />}
+                    </Anchor>
+                  );
+                })}
               </div>
             </div>
           </div>
