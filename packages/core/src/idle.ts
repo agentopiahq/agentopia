@@ -369,13 +369,18 @@ export const PET_PLAY_REACH = 8;
  * three-quarters on and bends down to the side, the pet in full view. On the
  * nearer side with clear floor; one that would turn the avatar's back to you
  * is used only when it is much the nearer, or the only one. Null with no
- * clear floor on any side.
+ * clear floor on any side. `gap` is for someone bigger than an avatar.
  */
-export function besidePet(pet: Point, kind: PetKind, from: Point): Point | null {
+export function besidePet(
+  pet: Point,
+  kind: PetKind,
+  from: Point,
+  gap = PAT_GAP[kind]
+): Point | null {
   // Across the floor's diagonal, which runs left to right on the screen;
   // `a` a touch more than `b` puts the pet a little the nearer you.
-  const a = PAT_GAP[kind] * 0.52;
-  const b = PAT_GAP[kind] * 0.48;
+  const a = gap * 0.52;
+  const b = gap * 0.48;
   const sides: Array<[Point, number]> = [
     // To its left, facing +x; to its right, facing +y: three-quarter fronts.
     [{ x: pet.x - a, y: pet.y + b }, 0],

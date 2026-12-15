@@ -3,6 +3,7 @@ import { CanvasSource, Container, Sprite, Texture } from 'pixi.js';
 
 import type { RigView } from './character';
 import { BLEND_S, BOX, Ctx, HumanPose, RIG_SCALE, blend, drawHuman, humanPose } from './human';
+import { drawToy } from './idlePose';
 import { styled } from './styles/context';
 
 /**
@@ -67,7 +68,7 @@ export class HumanRig {
       back: view.back === true,
       square: view.square === true,
     });
-    const key = `${actor.state}|${actor.gesture ?? ''}|${this.seat}|${view.back === true}|${view.square === true}`;
+    const key = `${actor.state}|${actor.gesture ?? ''}|${actor.activity?.act ?? ''}|${this.seat}|${view.back === true}|${view.square === true}`;
     if (key !== this.lastKey) {
       this.blendFrom = this.lastPose;
       this.blendAt = clock;
@@ -89,6 +90,12 @@ export class HumanRig {
     const flip = actor.facing < 0 ? -1 : 1;
     g.setTransform(k * flip, 0, 0, k, -BOX.x0 * k, -BOX.y0 * k);
     drawHuman(g, pose, view.back === true, clock);
+    // A toy for a pet, in the near hand. Drawn facing +x: the canvas is
+    // mirrored for facing left.
+    const prop = actor.activity?.prop;
+    if ((prop === 'wand' || prop === 'ball') && view.back !== true) {
+      drawToy(g, prop, pose.hands[1], 1, clock);
+    }
     this.source?.update();
   }
 

@@ -306,6 +306,16 @@ function standing(actor: Actor, t: number, travel: number, look: HumanLook): Hum
       swaying(pose, t, actor.activity.arms ?? 'with', look);
       return pose;
     }
+    const act = actor.activity?.act;
+    if (actor.state === 'idle' && (act === 'pat' || act === 'play')) {
+      const dog = actor.activity?.pet?.startsWith('pet/dog') === true;
+      if (act === 'pat') {
+        pattingPet(pose, t, dog);
+      } else {
+        playingWithPet(pose, t, dog);
+      }
+      return pose;
+    }
     pose.hip.y += Math.sin(t * 1.7) * 0.2;
     hangingArms(pose, 0);
     if (actor.state === 'talking') {
@@ -327,6 +337,64 @@ function standing(actor: Actor, t: number, travel: number, look: HumanLook): Hum
   }
   hangingArms(pose, -swing * 0.6);
   return pose;
+}
+
+/** Bend the knees forward of the straight stubs by `bend`, for a crouch. */
+function bentKnees(pose: HumanPose, bend: number): void {
+  const knee = (side: 0 | 1): Vec => {
+    const h = hipAt(pose, side);
+    const f = pose.feet[side];
+    return v((h.x + f.x) / 2 + bend, (h.y + f.y) / 2);
+  };
+  pose.knees = [knee(0), knee(1)];
+}
+
+/**
+ * Beside a pet, bent down to it, the near hand stroking it from the neck
+ * down its back, clear of its face, the other hanging; eyes shut a moment
+ * now and then, all smiles. Down low for the cat; the dog, sat up, comes up
+ * higher. The human is the bigger, and stands a little further off than an
+ * avatar does, so leans the more.
+ */
+function pattingPet(pose: HumanPose, t: number, dog: boolean): void {
+  const stroke = Math.sin(t * 3.6);
+  const s = (stroke + 1) / 2;
+  pose.lean = dog ? 0.32 : 0.62;
+  pose.hip.x += dog ? 1.8 : 1.4;
+  pose.hip.y += (dog ? 0.5 : 1.7) + Math.abs(stroke) * 0.3;
+  pose.feet[1].x += 0.8;
+  bentKnees(pose, dog ? 0.9 : 1.9);
+  pose.hands[1] = dog ? v(15.2 + s * 3.2, -16.6 + s * 1.8) : v(14 + s * 3, -8.8 + s * 1);
+  const far = shoulderAt(pose, 0);
+  pose.hands[0] = v(far.x + 1.2, far.y + ARM_LEN * 0.95);
+  pose.over = [false, true];
+  pose.nod = 0.14;
+  pose.headAhead = 0.8;
+  pose.face = 'smile';
+  pose.eyesClosed = t % 3.4 > 2.2;
+}
+
+/**
+ * Bent to a pet's level, the toy held out in the near hand and wiggled about
+ * over it: a feather on its wand for the cat, the ball waggled to and fro
+ * for the dog. A little bounce, beaming.
+ */
+function playingWithPet(pose: HumanPose, t: number, dog: boolean): void {
+  const wiggle = Math.sin(t * 5.2);
+  const bob = Math.abs(Math.sin(t * 2.6));
+  pose.lean = 0.3;
+  pose.hip.x += 1;
+  pose.hip.y += 1 - bob * 0.5;
+  bentKnees(pose, 1.1);
+  pose.hands[1] = dog
+    ? v(12.5 + wiggle * 2, -10.5 - bob * 2.5)
+    : v(11.5 + wiggle * 1.4, -10.5 - bob * 1.5);
+  const far = shoulderAt(pose, 0);
+  pose.hands[0] = v(far.x + 1.6, far.y + ARM_LEN * 0.9);
+  pose.over = [false, true];
+  pose.nod = 0.1;
+  pose.headAhead = 0.5;
+  pose.face = 'open';
 }
 
 /** One swing of the arms, forward and back, standing at ease. */

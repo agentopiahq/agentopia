@@ -424,7 +424,7 @@ states, then looping just that slice.
 - `room.stories.ts` — **Office/Room**: the sheet with all its furniture and nobody in it,
   for judging the composition without a crowd in the way.
 - `interactions.stories.ts` — **Interactions**: a grid per pair (agent and pet, agent and
-  human, agent and agent, human and pet, and **All**), each cell a small window on the real
+  human, agent and agent, human and pet), each cell a small window on the real
   floor up close on two figures together. Most of these come out of idle life by chance, so
   `lib/moments.ts` finds each one: it runs a seeded director headlessly until the cell's
   `find` sees the meeting in a frame, then loops from a little before it to a little after.

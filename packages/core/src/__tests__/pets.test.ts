@@ -1,5 +1,6 @@
 import { manualClock, seededRng } from '../clock';
 import { Director, OFFICE_IDLE_LIFE, OfficeFrame } from '../director';
+import { HUMAN_SPOTS } from '../human';
 import { CAFE_SEATS, MEETING_SEATS, PAT_GAP, SOFA_SEATS, besidePet } from '../idle';
 import { PET_CLIMB_MS, PET_JUMP_MS, PetView } from '../petLife';
 import {
@@ -589,6 +590,65 @@ describe('avatars with the pets', () => {
       }
     }
   );
+});
+
+describe('you with the pets', () => {
+  /** Every frame of a run, the human and the pets in it. */
+  function frames(seed: number, ms = RUN_MS): OfficeFrame[] {
+    const { clock, director } = office(seed);
+    const out: OfficeFrame[] = [];
+    run(director, clock, ms, (frame) => out.push(frame));
+    return out;
+  }
+
+  const runsBySeed = new Map(SEEDS.map((seed) => [seed, frames(seed)]));
+  const withPet = (frame: OfficeFrame): PetView | undefined => {
+    const act = frame.human.activity;
+    return act?.id === 'human-pet' ? frame.pets.find((p) => p.id === act.pet) : undefined;
+  };
+
+  it.each(SEEDS)('has you pat a pet, and the pet take it (seed %d)', (seed) => {
+    const pats = (runsBySeed.get(seed) ?? []).filter(
+      (f) => f.human.activity?.act === 'pat' && withPet(f)
+    );
+    expect(pats.length).toBeGreaterThan(0);
+    for (const f of pats) {
+      const pet = withPet(f) as PetView;
+      // Beside it, a hand's reach off: a touch further than an avatar stands.
+      expect(dist(f.human.pos, pet.pos)).toBeLessThan(0.9);
+      expect(dist(f.human.pos, pet.pos)).toBeGreaterThan(PAT_GAP[pet.kind] / Math.SQRT2);
+    }
+    expect(pats.some((f) => withPet(f)?.mood !== undefined)).toBe(true);
+  });
+
+  it('has you play with a pet, the cat with a wand and the dog with a ball', () => {
+    const games = SEEDS.flatMap((seed) => runsBySeed.get(seed) ?? []).filter(
+      (f) => f.human.activity?.act === 'play' && withPet(f)
+    );
+    expect(games.length).toBeGreaterThan(0);
+    for (const f of games) {
+      const pet = withPet(f) as PetView;
+      expect(f.human.activity?.prop).toBe(pet.kind === 'cat' ? 'wand' : 'ball');
+      expect(dist(f.human.pos, pet.pos)).toBeLessThan(1.8);
+    }
+  });
+
+  it.each(SEEDS)('has you back at one of your spots whenever settled (seed %d)', (seed) => {
+    const spots = HUMAN_SPOTS.map((s) => s.spot);
+    for (const f of runsBySeed.get(seed) ?? []) {
+      if (f.human.activity?.id === 'human') {
+        expect(spots.some((s) => dist(s, f.human.pos) < 1e-6)).toBe(true);
+      }
+    }
+  });
+
+  it('leaves the pets alone with no idle life', () => {
+    const clock = manualClock(1000);
+    const director = new Director({ clock, rng: seededRng(7) });
+    run(director, clock, 10 * 60_000, (frame) => {
+      expect(frame.human.activity?.id).not.toBe('human-pet');
+    });
+  });
 });
 
 function dist(a: Point, b: Point): number {

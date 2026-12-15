@@ -438,62 +438,10 @@ export function drawProp(g: Ctx, pose: Pose, actor: Actor, t: number): void {
       }
       break;
     }
-    case 'wand': {
-      // A cat toy: a stick held up and out, a string off its tip, and a
-      // feather on the end of it, dancing about.
-      const wiggle = Math.sin(t * 5.2) * 0.35;
-      const tip = {
-        x: hand.x + f * 9 * Math.cos(0.5 + wiggle),
-        y: hand.y - 9 * Math.sin(0.5 + wiggle),
-      };
-      g.beginPath();
-      g.moveTo(hand.x, hand.y);
-      g.lineTo(tip.x, tip.y);
-      g.strokeStyle = SHEET.ink;
-      g.lineWidth = 1.5;
-      g.lineCap = 'round';
-      g.stroke();
-      g.strokeStyle = PROP.wand;
-      g.lineWidth = 0.7;
-      g.stroke();
-      // The string swings behind the tip's movement.
-      const swing = Math.sin(t * 5.2 - 0.9);
-      const end = { x: tip.x + f * (2.5 + swing * 2.5), y: tip.y + 7 + Math.cos(t * 10) * 0.6 };
-      g.beginPath();
-      g.moveTo(tip.x, tip.y);
-      g.quadraticCurveTo(tip.x + f * swing * 3, tip.y + 4, end.x, end.y);
-      g.strokeStyle = SHEET.ink;
-      g.lineWidth = 0.5;
-      g.stroke();
-      g.save();
-      g.translate(end.x, end.y);
-      g.rotate(swing * 0.5);
-      g.beginPath();
-      g.ellipse(0, 1.8, 1.1, 2.4, 0, 0, Math.PI * 2);
-      outlined(g, PROP.feather, 0.7);
-      g.beginPath();
-      g.ellipse(0, 3.2, 0.6, 1, 0, 0, Math.PI * 2);
-      g.fillStyle = PROP.featherTip;
-      g.fill();
-      g.restore();
+    case 'wand':
+    case 'ball':
+      drawToy(g, prop, hand, f, t);
       break;
-    }
-    case 'ball': {
-      // A tennis ball in the hand.
-      const x = hand.x + f * 1.2;
-      const y = hand.y - 2;
-      g.beginPath();
-      g.arc(x, y, 2.3, 0, Math.PI * 2);
-      outlined(g, PROP.ball);
-      g.beginPath();
-      g.arc(x - 2.6, y, 2.1, -0.7, 0.7);
-      g.moveTo(x + 2.6 + 2.1 * Math.cos(Math.PI - 0.7), y + 2.1 * Math.sin(Math.PI - 0.7));
-      g.arc(x + 2.6, y, 2.1, Math.PI - 0.7, Math.PI + 0.7);
-      g.strokeStyle = PROP.ballSeam;
-      g.lineWidth = 0.55;
-      g.stroke();
-      break;
-    }
     case 'can': {
       // A watering can, its spout out ahead, tipped while it pours.
       const pouring = actor.activity?.act === 'water' && actor.state !== 'walking';
@@ -530,4 +478,65 @@ export function drawProp(g: Ctx, pose: Pose, actor: Actor, t: number): void {
       break;
     }
   }
+}
+
+/**
+ * A toy for a pet, held at `hand`, out toward `f` (1 or -1): a feather on a
+ * wand on a string for the cat, a tennis ball for the dog. The human's rig
+ * draws it too.
+ */
+export function drawToy(g: Ctx, prop: 'wand' | 'ball', hand: Vec, f: number, t: number): void {
+  if (prop === 'wand') {
+    // A cat toy: a stick held up and out, a string off its tip, and a
+    // feather on the end of it, dancing about.
+    const wiggle = Math.sin(t * 5.2) * 0.35;
+    const tip = {
+      x: hand.x + f * 9 * Math.cos(0.5 + wiggle),
+      y: hand.y - 9 * Math.sin(0.5 + wiggle),
+    };
+    g.beginPath();
+    g.moveTo(hand.x, hand.y);
+    g.lineTo(tip.x, tip.y);
+    g.strokeStyle = SHEET.ink;
+    g.lineWidth = 1.5;
+    g.lineCap = 'round';
+    g.stroke();
+    g.strokeStyle = PROP.wand;
+    g.lineWidth = 0.7;
+    g.stroke();
+    // The string swings behind the tip's movement.
+    const swing = Math.sin(t * 5.2 - 0.9);
+    const end = { x: tip.x + f * (2.5 + swing * 2.5), y: tip.y + 7 + Math.cos(t * 10) * 0.6 };
+    g.beginPath();
+    g.moveTo(tip.x, tip.y);
+    g.quadraticCurveTo(tip.x + f * swing * 3, tip.y + 4, end.x, end.y);
+    g.strokeStyle = SHEET.ink;
+    g.lineWidth = 0.5;
+    g.stroke();
+    g.save();
+    g.translate(end.x, end.y);
+    g.rotate(swing * 0.5);
+    g.beginPath();
+    g.ellipse(0, 1.8, 1.1, 2.4, 0, 0, Math.PI * 2);
+    outlined(g, PROP.feather, 0.7);
+    g.beginPath();
+    g.ellipse(0, 3.2, 0.6, 1, 0, 0, Math.PI * 2);
+    g.fillStyle = PROP.featherTip;
+    g.fill();
+    g.restore();
+    return;
+  }
+  // A tennis ball in the hand.
+  const x = hand.x + f * 1.2;
+  const y = hand.y - 2;
+  g.beginPath();
+  g.arc(x, y, 2.3, 0, Math.PI * 2);
+  outlined(g, PROP.ball);
+  g.beginPath();
+  g.arc(x - 2.6, y, 2.1, -0.7, 0.7);
+  g.moveTo(x + 2.6 + 2.1 * Math.cos(Math.PI - 0.7), y + 2.1 * Math.sin(Math.PI - 0.7));
+  g.arc(x + 2.6, y, 2.1, Math.PI - 0.7, Math.PI + 0.7);
+  g.strokeStyle = PROP.ballSeam;
+  g.lineWidth = 0.55;
+  g.stroke();
 }

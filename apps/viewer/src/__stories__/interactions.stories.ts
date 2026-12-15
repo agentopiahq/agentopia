@@ -20,8 +20,8 @@ import {
 /**
  * Interactions: everything two figures in the office do together, one grid
  * per pair. An agent (a lead, a helper or a resident) with the cat and the
- * dog; a lead with you, the human; agents with each other; and you with the
- * pets. Each cell is the real floor, found and framed up close (see
+ * dog; a lead with you, the human; agents with each other; and you, the
+ * human, with the pets. Each cell is the real floor, found and framed up close (see
  * `lib/moments.ts`), so the grid is the checklist for how every meeting looks.
  */
 
@@ -59,7 +59,10 @@ function withPet(activity: string, act: 'pat' | 'play', pet: string): Moment['fi
         a.state === 'idle'
     );
     const it = who && petIn(frame, pet);
-    return who && it ? mid(who.pos, it.pos) : null;
+    // In a game, caught with the pet in front of them, not hidden behind.
+    const seen =
+      act === 'pat' || (it && it.pos.x + it.pos.y > (who?.pos.x ?? 0) + (who?.pos.y ?? 0));
+    return who && it && seen && inView(it.pos) && inView(who.pos) ? mid(who.pos, it.pos) : null;
   };
 }
 
@@ -78,26 +81,19 @@ function visiting(pet: string): Moment['find'] {
   };
 }
 
-/** A pet reacting to a pat. */
-function reacting(pet: string): Moment['find'] {
+/** You (the human) with a pet, on `act`, once you are there. */
+function youWith(act: 'pat' | 'play', pet: string): Moment['find'] {
   return (frame) => {
+    const you = frame.human;
     const it = petIn(frame, pet);
-    return it?.mood ? it.pos : null;
-  };
-}
-
-/** Click on the pet once it is free to be petted, some time in. */
-function clickOn(pet: string): Moment['poke'] {
-  return () => {
-    let done = false;
-    return (director, t, last) => {
-      // Out on the floor in plain view, where the click would find it, not
-      // up on a perch or behind the furniture.
-      const it = last && petIn(last, pet);
-      if (!done && t >= 12_000 && it && it.z < 0.01 && inView(it.pos)) {
-        done = director.pat(pet) !== null;
-      }
-    };
+    return you.activity?.id === 'human-pet' &&
+      you.activity.act === act &&
+      you.activity.pet === pet &&
+      it &&
+      inView(it.pos) &&
+      inView(you.pos)
+      ? mid(you.pos, it.pos)
+      : null;
   };
 }
 
@@ -226,22 +222,34 @@ const AGENT_AND_AGENT: Moment[] = [
 
 const HUMAN_AND_PET: Moment[] = [
   {
-    label: 'you pat the cat (a click)',
+    label: 'you pat the cat',
     idleLife: OFFICE_IDLE_LIFE,
     seeds: SEEDS,
-    poke: clickOn(CAT),
-    find: reacting(CAT),
-    before: 1000,
-    after: 3500,
+    find: youWith('pat', CAT),
+    after: 4000,
   },
   {
-    label: 'you pat the dog (a click)',
+    label: 'you pat the dog',
     idleLife: OFFICE_IDLE_LIFE,
     seeds: SEEDS,
-    poke: clickOn(DOG),
-    find: reacting(DOG),
-    before: 1000,
-    after: 3500,
+    find: youWith('pat', DOG),
+    after: 4000,
+  },
+  {
+    label: 'you play with the cat',
+    idleLife: OFFICE_IDLE_LIFE,
+    seeds: SEEDS,
+    find: youWith('play', CAT),
+    before: 6000,
+    after: 5000,
+  },
+  {
+    label: 'you play ball with the dog',
+    idleLife: OFFICE_IDLE_LIFE,
+    seeds: SEEDS,
+    find: youWith('play', DOG),
+    before: 6000,
+    after: 5000,
   },
 ];
 
@@ -259,7 +267,3 @@ export const AgentAndPet = { name: 'Agent and pet', ...sheet(AGENT_AND_PET) };
 export const AgentAndHuman = { name: 'Agent and human', ...sheet(AGENT_AND_HUMAN) };
 export const AgentAndAgent = { name: 'Agent and agent', ...sheet(AGENT_AND_AGENT) };
 export const HumanAndPet = { name: 'Human and pet', ...sheet(HUMAN_AND_PET, 2) };
-/** Every pair at once. */
-export const All = {
-  ...sheet([...AGENT_AND_PET, ...AGENT_AND_HUMAN, ...AGENT_AND_AGENT, ...HUMAN_AND_PET], 4),
-};

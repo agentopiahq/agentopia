@@ -1742,6 +1742,15 @@ export class Director {
       asked,
       answer,
       taken: (spot) => claimed.some((c) => dist(c, spot) < 0.6),
+      pets: this.freePets(),
+      petAt: (id) => {
+        const pet = this.petViews.find((p) => p.id === id);
+        return pet ? { ...pet.pos } : null;
+      },
+      pat: (id, by) => {
+        const reaction = this.petLife?.pat(id, this.clock.now(), by) ?? null;
+        return reaction ? { ms: reaction.ms, grumpy: reaction.mood === 'grumpy' } : null;
+      },
     };
   }
 
@@ -1920,7 +1929,7 @@ export class Director {
     return this.petViews;
   }
 
-  /** Every idle avatar with a pet: on the way over, patting it, or playing with it. */
+  /** Every idle avatar (and the human) with a pet: on the way over, patting it, or playing with it. */
   private petCompany(): PetCompany[] {
     const out: PetCompany[] = [];
     for (const body of this.idlers()) {
@@ -1937,11 +1946,18 @@ export class Director {
         toward: { ...(step.faceTo ?? body.pos) },
       });
     }
+    const human = this.human.company();
+    if (human) {
+      out.push(human);
+    }
     return out;
   }
 
-  /** Is some idle avatar going to see this pet, or with it already? */
+  /** Is some idle avatar (or the human) going to see this pet, or with it already? */
   private petTaken(petId: string, except?: Body): boolean {
+    if (this.human.petId() === petId) {
+      return true;
+    }
     return this.idlers().some(
       (body) =>
         body !== except &&
