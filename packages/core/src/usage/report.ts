@@ -82,6 +82,17 @@ export interface UsageReport {
   harnesses: Array<{ id: string; label: string }>;
   /** Where the prices came from: `models.dev` (fetched `at`), or the tables bundled in code. */
   prices: UsagePricesSource;
+  /** Set while the records are still being read (the first read after an upgrade): what is here so far. */
+  loading?: UsageLoading;
+}
+
+/** How far a long read of the records has got. */
+export interface UsageLoading {
+  /** Bytes of records read, of `total` to read. */
+  done: number;
+  total: number;
+  /** Everything before this moment is counted in full; left out, nothing is yet. */
+  through?: number;
 }
 
 export interface UsagePricesSource {

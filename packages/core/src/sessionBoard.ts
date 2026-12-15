@@ -69,6 +69,8 @@ export interface SessionBoardReport {
   counts: Record<SessionStage, number>;
   /** Sessions started on each of the last `BOARD_DAYS` days (24-hour spans to `at`), oldest first. */
   days: number[];
+  /** Set while the sessions are still being read, newest first: how many are read of how many. */
+  loading?: { done: number; total: number };
 }
 
 /** What the board knows of a session, from its reduced state. */

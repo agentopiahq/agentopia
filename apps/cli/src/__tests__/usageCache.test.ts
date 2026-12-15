@@ -1,3 +1,4 @@
+import { UsageLoading } from '@agentopia/core';
 import {
   appendFileSync,
   mkdirSync,
@@ -9,7 +10,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 
 import { RecordedBoard } from '../board';
 import { busPath } from '../paths';
@@ -20,6 +21,7 @@ import {
   JsonlFollower,
   OfficeUsage,
   UsageMonth,
+  UsageReader,
   decodeMonth,
   encodeMonth,
   fingerprint,
@@ -280,6 +282,81 @@ describe('usage kept between runs', () => {
     ]);
   });
 
+  it("keeps each month's sessions as soon as they are read, letting go of its fingerprints", async () => {
+    const at = (month: number, day: number) => Date.UTC(2025, month, day, 9);
+    writeFileSync(
+      transcript,
+      assistant('a', 'sid-1', { timestamp: new Date(at(9, 12)).toISOString() })
+    );
+    // A session begun in November, which copied October's response.
+    writeFileSync(
+      join(project, 'sid-2.jsonl'),
+      assistant('a', 'sid-2', { timestamp: new Date(at(9, 12)).toISOString() }) +
+        assistant('b', 'sid-2', { timestamp: new Date(at(10, 3)).toISOString() })
+    );
+    const births: Record<string, number> = { 'sid-1.jsonl': at(9, 12), 'sid-2.jsonl': at(10, 3) };
+    class Dated extends ClaudeCodeUsage {
+      protected override bornAt(path: string, st: { birthtimeMs: number; mtimeMs: number }) {
+        return births[basename(path)] ?? super.bornAt(path, st);
+      }
+    }
+    const events: string[] = [];
+    const files = new FileUsageStore('claude', cache);
+    const saveMonth = files.saveMonth.bind(files);
+    files.saveMonth = (month, data) => {
+      events.push(`kept ${month}`);
+      return saveMonth(month, data);
+    };
+    const loadSeen = files.loadSeen.bind(files);
+    files.loadSeen = (month) => {
+      events.push(`looked in ${month}`);
+      return loadSeen(month);
+    };
+    const usage = new OfficeUsage(
+      [new Dated([root], async () => undefined)],
+      undefined,
+      0,
+      () => files
+    );
+    expect((await usage.report(Date.now())).allTime.requests).toBe(2);
+    // October is kept before November is read, and its fingerprints let go
+    // of: looked in again for the copy.
+    expect(events.slice(0, 4)).toEqual([
+      'looked in 2025-10',
+      'kept 2025-10',
+      'looked in 2025-10',
+      'looked in 2025-11',
+    ]);
+  });
+
+  it('reports what it has counted so far during a long read, and how far it has got', async () => {
+    let calls = 0;
+    let finish = (): void => undefined;
+    let loading: UsageLoading | null = { done: 1, total: 4, through: 123 };
+    const reader: UsageReader = {
+      harness: 'claude',
+      get loading() {
+        return loading;
+      },
+      refresh: () =>
+        calls++ === 0
+          ? new Promise<void>((resolve) => {
+              finish = () => {
+                loading = null;
+                resolve();
+              };
+            })
+          : Promise.resolve(),
+      entries: () => [],
+      sessionLabel: (session) => ({ label: session }),
+    };
+    const usage = new OfficeUsage([reader], undefined, 0, null, 0);
+    expect((await usage.report(Date.now())).loading).toEqual({ done: 1, total: 4, through: 123 });
+    finish();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect((await usage.report(Date.now())).loading).toBeUndefined();
+  });
+
   it("looks for an old response's copy only in the month it was made in", async () => {
     const october = new Date(Date.UTC(2026, 9, 12, 9)).toISOString();
     writeFileSync(transcript, assistant('a', 'sid-1', { timestamp: october }));
@@ -346,6 +423,31 @@ describe('the board kept between runs', () => {
     delete process.env.AGENTOPIA_HOME;
   });
 
+  it('reports the sessions read so far during a long read, newest first, keeping each month', async () => {
+    const ids = [0, 1, 2].map((i) => {
+      const { id } = createSession('claude', []);
+      appendFileSync(
+        busPath(id),
+        `${JSON.stringify({ ts: Date.now(), ev: 'UserPromptSubmit', sid: `sid-${i}`, msg: `Task ${i}` })}\n`
+      );
+      return id;
+    });
+    const cacheDir = join(dir, 'cache', 'board');
+    const board = new RecordedBoard([], cacheDir, 0);
+    const first = await board.report(Date.now());
+    const shown = Object.values(first.stages).flat().length;
+    expect(first.loading).toEqual({ done: shown, total: ids.length });
+    let last = first;
+    while (last.loading) {
+      last = await board.report(Date.now());
+    }
+    expect(Object.values(last.stages).flat()).toHaveLength(ids.length);
+    const month = new Date().toISOString().slice(0, 7);
+    expect(
+      Object.keys(JSON.parse(readFileSync(join(cacheDir, `${month}.json`), 'utf8')).buses).sort()
+    ).toEqual([...ids].sort());
+  });
+
   it('reads a bus again only once it has changed', async () => {
     const { id } = createSession('claude', []);
     appendFileSync(
@@ -354,7 +456,7 @@ describe('the board kept between runs', () => {
     );
     // On a whole second, which setting the time back to keeps exactly.
     utimesSync(busPath(id), 1_800_000_000, 1_800_000_000);
-    const cachePath = join(dir, 'cache', 'board.json');
+    const cachePath = join(dir, 'cache', 'board');
     const names = async (): Promise<Array<string | undefined>> => {
       const report = await new RecordedBoard([], cachePath).report(Date.now());
       return Object.values(report.stages).flatMap((cards) => cards.map((c) => c.name));

@@ -3,6 +3,7 @@ import {
   UsageEntry,
   UsageFact,
   UsageLineContext,
+  UsageLoading,
   UsageReport,
   buildUsageReport,
   longLines,
@@ -11,6 +12,7 @@ import {
 import { stat } from 'node:fs/promises';
 import { basename } from 'node:path';
 
+import { settlesWithin } from '../settles';
 import {
   DayUsage,
   TranscriptUsage,
@@ -58,6 +60,8 @@ export interface UsageReader {
   save?(): Promise<void>;
   /** Grows whenever anything new is counted: worth saving again once it moves. */
   readonly progress?: number;
+  /** How far the read under way has got, while one is. */
+  readonly loading?: UsageLoading | null;
 }
 
 /** A file of a harness's records to follow, and what the file says about its lines. */
@@ -99,6 +103,9 @@ export const PROMPT_LINES = [
  * this close to a month's edge is looked for in the month beside it too.
  */
 export const MONTH_EDGE_MS = 10 * 60_000;
+
+/** A long read keeps what it has read at least this often, as well as at the end of each month. */
+export const CHECKPOINT_MS = 30_000;
 
 /** One transcript as it is read. */
 interface Transcript {
@@ -160,7 +167,7 @@ export abstract class JsonlUsageReader implements UsageReader {
   private named = new Map<string, string | undefined>();
   /** Fingerprints of counted responses, by the month they were made in: loaded when needed. */
   private seen = new Map<string, Set<string>>();
-  private loading = new Map<string, Promise<void>>();
+  private seenLoads = new Map<string, Promise<void>>();
   private dirtySeen = new Set<string>();
   private dirtyMonths = new Set<string>();
   private store: UsageStore | null = null;
@@ -168,6 +175,7 @@ export abstract class JsonlUsageReader implements UsageReader {
   private lines = PROMPT_LINES;
   private scannedAt = -Infinity;
   private changes = 0;
+  private reading: UsageLoading | null = null;
 
   constructor(
     protected readonly adapter: UsageAdapter,
@@ -181,6 +189,11 @@ export abstract class JsonlUsageReader implements UsageReader {
 
   /** The files to follow now: every refresh lists them again, so new ones are picked up. */
   protected abstract files(scan: FileScan): AsyncIterable<UsageFile>;
+
+  /** When a file began: its session's start, and the order files are first read in. */
+  protected bornAt(_path: string, st: { birthtimeMs: number; mtimeMs: number }): number {
+    return born(st);
+  }
 
   /** A name for a session whose records give it none. */
   protected nameOf(_session: string): Promise<string | undefined> {
@@ -233,6 +246,10 @@ export abstract class JsonlUsageReader implements UsageReader {
     return this.changes;
   }
 
+  get loading(): UsageLoading | null {
+    return this.reading && { ...this.reading };
+  }
+
   priceLines(lines: number[]): void {
     this.lines = [...new Set([...PROMPT_LINES, ...lines])].sort((a, b) => a - b);
   }
@@ -274,7 +291,12 @@ export abstract class JsonlUsageReader implements UsageReader {
     this.follower.restore([...places.values()]);
   }
 
-  async save(): Promise<void> {
+  /**
+   * Keep what changed, then let go of the fingerprints of every month but
+   * this one and `reading` (they are read again if a copy from one turns up),
+   * so a long history never sits in memory whole.
+   */
+  async save(reading?: string): Promise<void> {
     const store = this.store;
     if (!store) {
       return;
@@ -313,8 +335,17 @@ export abstract class JsonlUsageReader implements UsageReader {
       };
       await store.saveMonth(month, data);
     }
+    // Fingerprints after the rows they count: a crash between the two can
+    // at worst count a later copy again, never leave a response uncounted.
     for (const month of seen) {
       await store.saveSeen(month, packSeen(this.seen.get(month) ?? []));
+    }
+    const keep = new Set([...monthsFor(this.now()), ...(reading ? [reading] : [])]);
+    for (const month of [...this.seen.keys()]) {
+      if (!keep.has(month) && !this.dirtySeen.has(month)) {
+        this.seen.delete(month);
+        this.seenLoads.delete(month);
+      }
     }
   }
 
@@ -357,9 +388,37 @@ export abstract class JsonlUsageReader implements UsageReader {
       }
       // Oldest first, so a response copied into a later transcript counts
       // in the one it was first written to.
-      pending.sort((a, b) => born(a.st) - born(b.st));
-      for (const { file, st } of pending) {
-        await this.follow(file, st);
+      pending.sort((a, b) => this.bornAt(a.file.path, a.st) - this.bornAt(b.file.path, b.st));
+      const left = ({ file, st }: (typeof pending)[number]): number =>
+        Math.max(0, st.size - (this.follower.place(file.path)?.offset ?? 0));
+      const reading: UsageLoading = {
+        done: 0,
+        total: pending.reduce((n, p) => n + left(p), 0),
+        ...(pending.length > 0
+          ? { through: this.bornAt(pending[0].file.path, pending[0].st) }
+          : {}),
+      };
+      this.reading = reading;
+      let month: string | undefined;
+      let keptAt = this.now();
+      for (let i = 0; i < pending.length; i += 1) {
+        const next = pending[i];
+        // A month's sessions are kept as soon as they are read (and a long
+        // month's every so often), so a long first read that is stopped
+        // picks up where it got to.
+        const began = utcMonth(this.bornAt(next.file.path, next.st));
+        if (month !== undefined && (began !== month || this.now() - keptAt >= CHECKPOINT_MS)) {
+          await this.save(began);
+          keptAt = this.now();
+        }
+        month = began;
+        const size = left(next);
+        await this.follow(next.file, next.st);
+        reading.done += size;
+        // Every response made before the next transcript began is counted:
+        // its own come after, and a copy is of one counted already.
+        reading.through =
+          i + 1 < pending.length ? this.bornAt(pending[i + 1].file.path, pending[i + 1].st) : now;
       }
       if (full) {
         this.scannedAt = now;
@@ -371,6 +430,8 @@ export abstract class JsonlUsageReader implements UsageReader {
       }
     } catch {
       // Whatever was read before the failure stays read; the next refresh tries again.
+    } finally {
+      this.reading = null;
     }
   }
 
@@ -392,7 +453,7 @@ export abstract class JsonlUsageReader implements UsageReader {
     let t = this.transcripts.get(file.path);
     if (!t) {
       const session = file.owner ?? firstSession(facts) ?? basename(file.path);
-      t = { session, started: born(st), days: new Map() };
+      t = { session, started: this.bornAt(file.path, st), days: new Map() };
       this.transcripts.set(file.path, t);
       this.startAt(session, t.started);
     }
@@ -408,7 +469,7 @@ export abstract class JsonlUsageReader implements UsageReader {
 
   /** A month's fingerprints, read from the store the first time they are wanted. */
   private loadSeen(month: string): Promise<void> {
-    let loading = this.loading.get(month);
+    let loading = this.seenLoads.get(month);
     if (!loading) {
       loading = (async () => {
         const kept = this.store ? unpackSeen(await this.store.loadSeen(month)) : [];
@@ -416,7 +477,7 @@ export abstract class JsonlUsageReader implements UsageReader {
         kept.forEach((fp) => set.add(fp));
         this.seen.set(month, set);
       })();
-      this.loading.set(month, loading);
+      this.seenLoads.set(month, loading);
     }
     return loading;
   }
@@ -503,6 +564,9 @@ export const USAGE_REFRESH_MS = 15_000;
 /** What has been counted is written to the store at most this often (a restart reads the rest again). */
 export const USAGE_SAVE_MS = 60_000;
 
+/** A report waits this long for a read; a longer one (the first after an upgrade) reports what it has so far. */
+export const REPORT_WAIT_MS = 1_000;
+
 /** Every harness's usage, added up into one report. */
 export class OfficeUsage implements UsageSource {
   private refreshedAt = -Infinity;
@@ -517,7 +581,8 @@ export class OfficeUsage implements UsageSource {
     private readonly readers: UsageReader[],
     private readonly prices: PriceSource = bundledPrices,
     private readonly refreshMs = USAGE_REFRESH_MS,
-    private readonly stores: ((harness: string) => UsageStore) | null = null
+    private readonly stores: ((harness: string) => UsageStore) | null = null,
+    private readonly waitMs = REPORT_WAIT_MS
   ) {
     this.byHarness = new Map(readers.map((r) => [r.harness, r]));
   }
@@ -528,10 +593,15 @@ export class OfficeUsage implements UsageSource {
       this.refreshing ??= this.refresh(now).finally(() => {
         this.refreshing = null;
       });
-      await this.refreshing;
+      const refreshing = this.refreshing;
+      // Wait out the read, unless it is a long one: then what it has so far.
+      while (!(await settlesWithin(refreshing, this.waitMs)) && !this.loading()) {
+        // Not reading records (prices, say): worth waiting for.
+      }
     }
+    const loading = this.refreshing ? this.loading() : null;
     const readers = this.readers;
-    return buildUsageReport(
+    const report = buildUsageReport(
       (function* (): Iterable<UsageEntry> {
         for (const reader of readers) {
           yield* reader.entries();
@@ -546,6 +616,24 @@ export class OfficeUsage implements UsageSource {
           this.byHarness.get(harness)?.sessionLabel(id) ?? { label: id.slice(0, 8) },
       }
     );
+    return loading ? { ...report, loading } : report;
+  }
+
+  /** How far every reader's read under way has got, added up; null when none is reading. */
+  private loading(): UsageLoading | null {
+    const reading = this.readers.flatMap((r) => (r.loading ? [r.loading] : []));
+    if (reading.length === 0) {
+      return null;
+    }
+    // Counted in full only as far as every reader has got.
+    const through = reading.every((r) => r.through !== undefined)
+      ? Math.min(...reading.map((r) => r.through as number))
+      : undefined;
+    return {
+      done: reading.reduce((n, r) => n + r.done, 0),
+      total: reading.reduce((n, r) => n + r.total, 0),
+      ...(through !== undefined ? { through } : {}),
+    };
   }
 
   private async refresh(now: number): Promise<void> {
