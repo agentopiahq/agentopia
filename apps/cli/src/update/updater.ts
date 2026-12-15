@@ -53,10 +53,12 @@ export function isCheckout(bundleDir: string): boolean {
 }
 
 /** The last answer from npm, kept between runs. */
-interface Checked {
+export interface Checked {
   checkedAt: number;
   /** Null when the check failed. */
   latest: Release | null;
+  /** Why it failed, when it did. */
+  error?: string;
 }
 
 export interface UpdaterOptions {
@@ -77,8 +79,8 @@ export type CheckResult =
 export class Updater {
   readonly store: VersionStore;
   readonly version: string;
+  readonly registry: string;
   private readonly fetch: Fetch | undefined;
-  private readonly registry: string;
   private readonly cachePath: string;
 
   constructor(options: UpdaterOptions = {}) {
@@ -89,7 +91,8 @@ export class Updater {
     this.version = options.version ?? VERSION;
   }
 
-  private readChecked(): Checked | null {
+  /** npm's last answer, as kept on disk: what `agentopia doctor` reports. */
+  lastCheck(): Checked | null {
     try {
       const parsed = JSON.parse(readFileSync(this.cachePath, 'utf8')) as Checked;
       return typeof parsed.checkedAt === 'number' ? parsed : null;
@@ -113,7 +116,7 @@ export class Updater {
    * Never throws.
    */
   async check(now: number, force = false): Promise<CheckResult> {
-    const kept = force ? null : this.readChecked();
+    const kept = force ? null : this.lastCheck();
     let latest: Release | null;
     if (kept && now - kept.checkedAt < (kept.latest ? CHECK_TTL_MS : CHECK_RETRY_MS)) {
       latest = kept.latest;
@@ -122,8 +125,9 @@ export class Updater {
         latest = await fetchLatest(this.fetch, this.registry);
         this.writeChecked({ checkedAt: now, latest });
       } catch (err) {
-        this.writeChecked({ checkedAt: now, latest: null });
-        return { kind: 'failed', error: (err as Error).message };
+        const error = (err as Error).message;
+        this.writeChecked({ checkedAt: now, latest: null, error });
+        return { kind: 'failed', error };
       }
     }
     if (!latest) {
@@ -134,6 +138,17 @@ export class Updater {
       return { kind: 'available', release: latest };
     }
     return { kind: 'latest', version: have };
+  }
+
+  /** When npm's kept answer goes stale, so the next check asks npm again; null with none kept. */
+  staleAt(): number | null {
+    const kept = this.lastCheck();
+    return kept ? kept.checkedAt + (kept.latest ? CHECK_TTL_MS : CHECK_RETRY_MS) : null;
+  }
+
+  /** Ask npm for its latest release now, keeping nothing: a look, not a check. Throws. */
+  peekLatest(): Promise<Release> {
+    return fetchLatest(this.fetch, this.registry);
   }
 
   /** The newest version this machine can run now: this one, or the one downloaded. */

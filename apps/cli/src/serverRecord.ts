@@ -3,6 +3,7 @@ import { get } from 'node:http';
 import { join } from 'node:path';
 
 import { agentopiaHome } from './paths';
+import type { AutoUpdateStatus } from './update/autoUpdate';
 
 /**
  * What the floor server says about itself in `~/.agentopia/server.json`, so
@@ -80,6 +81,8 @@ export function isAlive(pid: number): boolean {
 export interface ServerHello {
   pid: number;
   version: string;
+  /** Its updater, from a floor server new enough to say (null or absent otherwise). */
+  update?: AutoUpdateStatus | null;
 }
 
 /**
@@ -101,9 +104,11 @@ export function probeServer(port: number, timeoutMs = 2000): Promise<ServerHello
         res.on('end', () => {
           try {
             const hello = JSON.parse(body) as Partial<ServerHello>;
+            const update =
+              typeof hello.update === 'object' && hello.update !== null ? hello.update : null;
             resolve(
               res.statusCode === 200 && typeof hello.pid === 'number'
-                ? { pid: hello.pid, version: String(hello.version) }
+                ? { pid: hello.pid, version: String(hello.version), update }
                 : null
             );
           } catch {

@@ -18,6 +18,7 @@ import {
   readSummaryFromBus,
   resolveSessionId,
 } from './session';
+import { AutoUpdateStatus } from './update/autoUpdate';
 import { ModelsDevPrices, OfficeUsage, UsageSource } from './usage';
 import { VERSION } from './version';
 import { ViewerBundle } from './viewerBundle';
@@ -77,6 +78,8 @@ export interface OfficeServerOptions {
    * directory unless told otherwise, or nowhere (`null`, a 404).
    */
   board?: BoardSource | null;
+  /** Where this server's updater stands, for `/api/server` (the floor only). */
+  updateStatus?: () => AutoUpdateStatus | null;
 }
 
 function sendJson(res: ServerResponse, status: number, body: unknown): void {
@@ -312,7 +315,13 @@ function handle(
     // Who is on this port: how `status` and `stop` know a server record's
     // pid is still this server, not a reused pid or another app, and how a
     // tab knows the server under it was replaced by a new version (`build`).
-    sendJson(res, 200, { pid: process.pid, version: VERSION, build: bundle?.build ?? null });
+    // `update` is how `agentopia doctor` sees this server's own updater.
+    sendJson(res, 200, {
+      pid: process.pid,
+      version: VERSION,
+      build: bundle?.build ?? null,
+      update: options.updateStatus?.() ?? null,
+    });
     return;
   }
 

@@ -1,5 +1,6 @@
-import { BusReader, SessionState, inFlight, reduceAll } from '@agentopia/core';
+import { BusReader, SessionState, deskName, inFlight, reduceAll } from '@agentopia/core';
 import { closeSync, openSync, readSync, statSync } from 'node:fs';
+import { basename } from 'node:path';
 
 import { harnessFor } from '../harness';
 import { busPath } from '../paths';
@@ -92,10 +93,18 @@ export function isBusy({ state, turnOpen }: BusLeaves): boolean {
   return turnOpen || Object.values(state.workers).some((worker) => inFlight(worker).length > 0);
 }
 
+/** The sessions in the middle of something, by the name on their desk (or their folder). */
+export function busySessions(now: number = Date.now()): string[] {
+  return liveSessions(now, BUSY_WITHIN_MS).flatMap((summary) => {
+    const leaves = busLeaves(summary);
+    if (!leaves || !isBusy(leaves)) {
+      return [];
+    }
+    return [deskName(leaves.state) ?? (summary.cwd ? basename(summary.cwd) : summary.id)];
+  });
+}
+
 /** Is no session in the middle of a turn? */
 export function officeQuiet(now: number = Date.now()): boolean {
-  return liveSessions(now, BUSY_WITHIN_MS).every((summary) => {
-    const leaves = busLeaves(summary);
-    return !leaves || !isBusy(leaves);
-  });
+  return busySessions(now).length === 0;
 }
