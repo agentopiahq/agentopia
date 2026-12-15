@@ -1,4 +1,4 @@
-[agentopiahq]: https://www.npmjs.com/package/agentopiahq
+# agentopiahq
 
 ## `0.7.0` - 2026-12-14
 

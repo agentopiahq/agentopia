@@ -1,13 +1,19 @@
 import type { Node } from 'fumadocs-core/page-tree';
 import { loader } from 'fumadocs-core/source';
 import { metaSchema, pageSchema } from 'fumadocs-core/source/schema';
+import { applyMdxPreset } from 'fumadocs-mdx/config';
 import { defineDocs } from 'fumadocs-mdx/macro';
 
+import { remarkNoTitle } from './remarkNoTitle';
 import { DOCS_PATH } from './shared';
 
 const docs = defineDocs({
   dir: 'src/content/docs',
-  docs: { schema: pageSchema },
+  docs: {
+    schema: pageSchema,
+    // First, so the headings, table of contents and search never see an included title.
+    mdxOptions: applyMdxPreset({ remarkPlugins: (plugins) => [remarkNoTitle, ...plugins] }),
+  },
   meta: { schema: metaSchema },
 });
 
