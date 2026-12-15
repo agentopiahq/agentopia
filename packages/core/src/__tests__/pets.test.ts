@@ -1,6 +1,6 @@
 import { manualClock, seededRng } from '../clock';
 import { Director, OFFICE_IDLE_LIFE, OfficeFrame } from '../director';
-import { CAFE_SEATS, MEETING_SEATS, SOFA_SEATS } from '../idle';
+import { CAFE_SEATS, MEETING_SEATS, PAT_GAP, SOFA_SEATS, besidePet } from '../idle';
 import { PET_CLIMB_MS, PET_JUMP_MS, PetView } from '../petLife';
 import {
   BESIDE_REACH,
@@ -474,3 +474,104 @@ describe('petting the pets', () => {
     expect(director.pat('pet/cat')).toBeNull();
   });
 });
+
+describe('avatars with the pets', () => {
+  interface Moment {
+    frame: OfficeFrame;
+    actor: OfficeFrame['actors'][number];
+    pet: PetView;
+  }
+
+  /** Every frame an idle avatar spends beside a pet, patting it or playing with it. */
+  function withPets(seed: number, ms = 20 * 60_000): Moment[] {
+    const { clock, director } = office(seed);
+    const out: Moment[] = [];
+    run(director, clock, ms, (frame) => {
+      for (const actor of frame.actors) {
+        const act = actor.activity;
+        if (!act?.faceTo || (act.act !== 'pat' && act.act !== 'play')) {
+          continue;
+        }
+        const pet = frame.pets.find((p) => p.pos.x === act.faceTo?.x && p.pos.y === act.faceTo?.y);
+        if (pet) {
+          out.push({ frame, actor, pet });
+        }
+      }
+    });
+    return out;
+  }
+
+  const moments = new Map(SEEDS.map((seed) => [seed, withPets(seed)]));
+
+  it.each(SEEDS)('has idle avatars stop to pat a pet going by (seed %d)', (seed) => {
+    const pats = (moments.get(seed) ?? []).filter(
+      (m) => m.actor.activity?.act === 'pat' && m.actor.activity.id !== 'pet-play'
+    );
+    expect(new Set(pats.map((m) => m.actor.activity?.key)).size).toBeGreaterThan(2);
+    for (const m of pats) {
+      expect(dist(m.actor.pos, m.pet.pos)).toBeLessThan(0.75);
+    }
+    // And the pet takes it, as it does a click.
+    expect(pats.some((m) => m.pet.mood !== undefined)).toBe(true);
+  });
+
+  it.each(SEEDS)('has idle avatars go over and play with a pet (seed %d)', (seed) => {
+    const games = (moments.get(seed) ?? []).filter((m) => m.actor.activity?.act === 'play');
+    expect(games.length).toBeGreaterThan(0);
+    for (const m of games) {
+      // Dashing round them, never far.
+      expect(dist(m.actor.pos, m.pet.pos)).toBeLessThan(1.5);
+      expect(m.actor.activity?.prop).toBe(m.pet.kind === 'cat' ? 'wand' : 'ball');
+    }
+    expect(games.some((m) => ['play', 'bat', 'bounce'].includes(m.pet.act))).toBe(true);
+  });
+
+  it('has a pet wait where it is while someone comes over to play', () => {
+    const { clock, director } = office(7);
+    let waited = 0;
+    let last = new Map<string, PetView>();
+    run(director, clock, 20 * 60_000, (frame) => {
+      for (const a of frame.actors) {
+        const act = a.activity;
+        if (act?.id !== 'pet-play' || act.act !== 'pat' || a.state !== 'walking') {
+          continue;
+        }
+        const pet = frame.pets.find((p) => p.id === act.pet);
+        const before = last.get(act.pet ?? '');
+        if (!pet || !before || before.act === 'jump' || pet.act === 'jump') {
+          continue;
+        }
+        expect(pet.pos).toEqual(before.pos);
+        expect(pet.act).toBe(pet.kind === 'dog' ? 'beg' : 'sit');
+        waited += 1;
+      }
+      last = new Map(frame.pets.map((p) => [p.id, p]));
+    });
+    expect(waited).toBeGreaterThan(10);
+  });
+
+  it('never pats or plays in an office without pets', () => {
+    const clock = manualClock(1000);
+    const director = new Director({ clock, rng: seededRng(7), idleLife: { residents: 4 } });
+    run(director, clock, 10 * 60_000, (frame) => {
+      for (const a of frame.actors) {
+        expect(['pat', 'play']).not.toContain(a.activity?.act);
+      }
+    });
+  });
+
+  it.each(petSpots())('finds somewhere square on beside a pet at %s', (_name, spot) => {
+    const beside = besidePet(spot, STATIONS.door.spot);
+    expect(beside).not.toBeNull();
+    if (beside) {
+      expect(isWalkable(beside)).toBe(true);
+      expect(dist(beside, spot)).toBeCloseTo(PAT_GAP, 1);
+      // Straight along the floor from it, so whoever stands there faces it square.
+      expect(Math.min(Math.abs(beside.x - spot.x), Math.abs(beside.y - spot.y))).toBeLessThan(0.01);
+    }
+  });
+});
+
+function dist(a: Point, b: Point): number {
+  return Math.hypot(a.x - b.x, a.y - b.y);
+}

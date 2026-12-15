@@ -27,9 +27,13 @@ import { Point } from './stations';
  * things only pets do: jump up onto a perch and back down, and keep beside
  * an avatar that is on the move.
  *
- * Petted (`pat`, a click on one in the viewer), a pet stops where it is,
- * reacts, and then carries on with what it was doing; a grumpy one goes off
- * and does something else instead.
+ * Petted (`pat`: a click on one in the viewer, or an avatar bending down to
+ * it), a pet stops where it is, reacts, and then carries on with what it was
+ * doing; a grumpy one goes off and does something else instead.
+ *
+ * An idle avatar may come over to it (`PetCompany`): the pet stops and
+ * waits for them, looking up, takes its pat, and if they have come to play,
+ * dashes round them pouncing at the toy until they have had enough.
  *
  * Pets take part in nothing else. No beat waits for them and nobody walks
  * round them; they keep out of the avatars' way instead, by never planning a
@@ -57,6 +61,31 @@ export interface PetView {
   /** 0..1 through the step it is holding (or the jump). */
   progress: number;
 }
+
+/**
+ * An avatar with a pet this frame, from the avatar's idle step (`IdleStep.pet`):
+ * on the way over, patting it, or playing with it.
+ */
+export interface PetCompany {
+  pet: string;
+  /** The avatar's figure. */
+  avatar: string;
+  /** Where the avatar is. */
+  pos: Point;
+  /** Patting it, or playing with it, once they are there. */
+  act: 'pat' | 'play';
+  /** Arrived beside the pet: holding the step, not walking to it. */
+  there: boolean;
+}
+
+/** In a game, how near and how far round the avatar a pet dashes, in tiles. */
+const ROMP_NEAR = 0.7;
+const ROMP_FAR = 1.35;
+/** The pounces a pet makes in a game, between dashes. */
+const PLAY_ACTS: Record<PetKind, readonly PetView['act'][]> = {
+  cat: ['bat', 'play', 'bat', 'play', 'sit'],
+  dog: ['play', 'bounce', 'play', 'wag', 'beg'],
+};
 
 /** How fast each pet walks, and runs, in tiles a second. */
 export const PET_SPEED: Record<PetKind, { walk: number; trot: number }> = {
@@ -102,6 +131,18 @@ interface PetMind {
   last: string | null;
 }
 
+/** An avatar it is with (`PetCompany`), and where it has got to in their game. */
+interface Company {
+  avatar: string;
+  /** Where it is dashing to next, round them. */
+  romp: Point | null;
+  /** The pounce it makes there, and until when; 0 until it gets there. */
+  pounce: PetView['act'];
+  until: number;
+  /** They played: once they part it goes off to do something new. */
+  played: boolean;
+}
+
 interface PetBody {
   id: string;
   kind: PetKind;
@@ -121,6 +162,8 @@ interface PetBody {
   petted: Petted | null;
   /** The last reaction it had, never had twice running. */
   lastReaction: PetReaction | null;
+  /** The avatar it is with, if any. */
+  company: Company | null;
 }
 
 const dist = (a: Point, b: Point): number => Math.hypot(a.x - b.x, a.y - b.y);
@@ -161,6 +204,7 @@ export class PetLife {
         jump: null,
         petted: null,
         lastReaction: null,
+        company: null,
         mind: {
           activity: null,
           steps: [],
@@ -175,16 +219,25 @@ export class PetLife {
 
   /**
    * One frame: every pet moves on, and is reported. `claimed` is every spot
-   * an avatar is at or headed for, which no pet plans to go to.
+   * an avatar is at or headed for, which no pet plans to go to; `company`,
+   * the avatars coming to see a pet, or with one.
    */
   frame(
     now: number,
     dtMs: number,
     avatars: readonly PetAvatar[],
-    claimed: readonly Point[]
+    claimed: readonly Point[],
+    company: readonly PetCompany[] = []
   ): PetView[] {
     for (const pet of this.pets) {
-      this.tick(pet, now, dtMs, avatars, claimed);
+      this.tick(
+        pet,
+        now,
+        dtMs,
+        avatars,
+        claimed,
+        company.find((c) => c.pet === pet.id)
+      );
     }
     return this.pets.map((pet) => ({
       id: pet.id,
@@ -425,10 +478,28 @@ export class PetLife {
     now: number,
     dtMs: number,
     avatars: readonly PetAvatar[],
-    claimed: readonly Point[]
+    claimed: readonly Point[],
+    company: PetCompany | undefined
   ): void {
+    if (company && pet.mind.heldSince !== null) {
+      // Whatever it was holding waits while it is with them.
+      pet.mind.heldSince += dtMs;
+    }
     if (this.stepJump(pet, now) || this.stepPetted(pet, now)) {
       return;
+    }
+    if (company) {
+      this.tickCompany(pet, company, now, dtMs);
+      return;
+    }
+    if (pet.company) {
+      // They have gone. After a game it goes off to do something new; after
+      // a pat in passing, it carries on where it was.
+      if (pet.company.played) {
+        this.finish(pet, now);
+      }
+      pet.company = null;
+      this.setAct(pet, 'stand', now);
     }
     const mind = pet.mind;
     if (mind.steps.length === 0 && now >= mind.restUntil) {
@@ -487,6 +558,71 @@ export class PetLife {
     if (now - mind.heldSince >= step.ms) {
       this.advance(pet, now);
     }
+  }
+
+  /**
+   * With an avatar: it waits where it is for them, looking up at them, takes
+   * its pat (`pat`, from the director), and in a game dashes round them,
+   * pouncing at the toy, a spot at a time.
+   */
+  private tickCompany(pet: PetBody, c: PetCompany, now: number, dtMs: number): void {
+    if (pet.company?.avatar !== c.avatar) {
+      pet.company = { avatar: c.avatar, romp: null, pounce: 'play', until: 0, played: false };
+    }
+    const co = pet.company;
+    // Up on something: down to them first.
+    if (pet.perch) {
+      const down = pet.perch.base;
+      pet.perch = null;
+      this.startJump(pet, down, 0, now);
+      return;
+    }
+    if (!c.there || c.act !== 'play') {
+      // On their way, or bending down to it: it stays put, looking up at them.
+      pet.target = { ...pet.pos };
+      pet.path = [];
+      pet.pathFor = null;
+      this.faceToward(pet, c.pos);
+      this.setAct(pet, pet.kind === 'dog' ? 'beg' : 'sit', now);
+      return;
+    }
+    co.played = true;
+    if (!co.romp) {
+      co.romp = this.rompSpot(pet, c.pos);
+      co.until = 0;
+    }
+    pet.target = co.romp;
+    if (this.move(pet, dtMs, PET_SPEED[pet.kind].trot * 0.8)) {
+      this.setAct(pet, 'trot', now);
+      return;
+    }
+    if (co.until === 0) {
+      const acts = PLAY_ACTS[pet.kind];
+      co.pounce = acts[Math.floor(this.rng() * acts.length)] ?? 'play';
+      co.until = now + between(this.rng, 900, 1900);
+    }
+    this.faceToward(pet, c.pos);
+    this.setAct(pet, co.pounce, now);
+    if (now >= co.until) {
+      co.romp = null;
+    }
+  }
+
+  /** Somewhere on clear floor round an avatar, to dash to in a game. */
+  private rompSpot(pet: PetBody, around: Point): Point {
+    for (let tries = 0; tries < 12; tries++) {
+      const a = this.rng() * Math.PI * 2;
+      const r = ROMP_NEAR + this.rng() * (ROMP_FAR - ROMP_NEAR);
+      const p = {
+        x: Math.round((around.x + Math.cos(a) * r) * 100) / 100,
+        y: Math.round((around.y + Math.sin(a) * r) * 100) / 100,
+      };
+      // Somewhere new, not just a step from where it is.
+      if (isWalkable(p) && dist(p, pet.pos) > 0.5) {
+        return p;
+      }
+    }
+    return { ...pet.pos };
   }
 
   private advance(pet: PetBody, now: number): void {

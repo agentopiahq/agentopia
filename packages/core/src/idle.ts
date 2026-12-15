@@ -1,5 +1,6 @@
 import { Rng } from './clock';
 import { lineStarts, pickConversation } from './conversations';
+import type { PetKind } from './pets';
 import { isWalkable } from './route';
 import { MEETING, PLANTS, Point } from './stations';
 
@@ -36,7 +37,9 @@ export type IdleAct =
   | 'pace' // walking up and down, thinking
   | 'sit' // the human, sat on a sofa or in a chair
   | 'hug' // the human, on the floor against the wall, hugging their knees
-  | 'sway'; // standing about at ease, the arms swinging loose forward and back
+  | 'sway' // standing about at ease, the arms swinging loose forward and back
+  | 'pat' // bent down over one of the office pets, stroking it
+  | 'play'; // crouched by one of the office pets, playing with it with a toy
 
 /**
  * How the arms swing while an avatar stands swaying. They always swing
@@ -47,7 +50,7 @@ export type IdleAct =
 export type ArmSwing = 'with' | 'against';
 
 /** What an avatar can be holding. */
-export type IdleProp = 'book' | 'mug' | 'cup' | 'snack' | 'can';
+export type IdleProp = 'book' | 'mug' | 'cup' | 'snack' | 'can' | 'wand' | 'ball';
 
 /** The walls with windows in them, by the way their outside faces. */
 export type WindowWall = '-x' | '+y' | '+x';
@@ -88,6 +91,12 @@ export interface IdleStep {
   blind?: WindowSpot;
   /** Which way it pulls that blind: right up, or right down. */
   pull?: BlindPull;
+  /**
+   * The office pet this step is with, by id (see `pets.ts`). The step's spot
+   * is beside wherever that pet is, kept up to date by the director, and the
+   * pet waits for them there, then takes the pat or the game.
+   */
+  pet?: string;
   /** In a chat: which turns are this person's to talk. */
   turn?: 0 | 1;
   /**
@@ -109,6 +118,15 @@ export interface IdlePlanContext {
   taken(spot: Point): boolean;
   /** Was a conversation opening this way had lately? So the office's jokes do not repeat. */
   heard?(opening: string): boolean;
+  /** The office pets free to be played with: down on the floor, awake, and nobody else's. */
+  pets?: readonly IdlePet[];
+}
+
+/** An office pet, as an idle avatar sees it. */
+export interface IdlePet {
+  id: string;
+  kind: PetKind;
+  pos: Point;
 }
 
 export interface IdleActivity {
@@ -333,6 +351,43 @@ const ANY_FACINGS: Array<[Point, number]> = [
   [{ x: -1, y: 0 }, 0.2],
   [{ x: 0, y: -1 }, 0.2],
 ];
+
+// ---- the office pets ---------------------------------------------------------
+
+/** How far from a pet an avatar stands to pat it, or play with it, in tiles. */
+export const PAT_GAP = 0.6;
+/** The furthest an avatar goes out of its way to play with a pet, in tiles. */
+export const PET_PLAY_REACH = 8;
+
+/**
+ * Where to stand beside a pet to pat it: square on to it along the floor, so
+ * the avatar faces it straight, on the nearest side with clear floor. A side
+ * that would turn the avatar's back to you is used only when it is much the
+ * nearer. Null with no clear floor on any side.
+ */
+export function besidePet(pet: Point, from: Point, gap = PAT_GAP): Point | null {
+  // Each side, and how much it is put off: facing +x or +y is a three-quarter
+  // front at the home view; facing -x or -y, a back.
+  const sides: Array<[Point, number]> = [
+    [{ x: pet.x - gap, y: pet.y }, 0],
+    [{ x: pet.x, y: pet.y - gap }, 0],
+    [{ x: pet.x + gap, y: pet.y }, 1],
+    [{ x: pet.x, y: pet.y + gap }, 1],
+  ];
+  let best: Point | null = null;
+  let bestScore = Infinity;
+  for (const [spot, putOff] of sides) {
+    if (!isWalkable(spot)) {
+      continue;
+    }
+    const score = Math.hypot(spot.x - from.x, spot.y - from.y) + putOff;
+    if (score < bestScore) {
+      best = { x: Math.round(spot.x * 100) / 100, y: Math.round(spot.y * 100) / 100 };
+      bestScore = score;
+    }
+  }
+  return best;
+}
 
 // ---- planning helpers -------------------------------------------------------
 
@@ -684,6 +739,37 @@ export const IDLE_ACTIVITIES: IdleActivity[] = [
         ms: between(ctx.rng, 6000, 12000),
       };
       return [ctx.rng() < 0.5 ? [pull('up'), look, pull('down')] : [pull('up'), look]];
+    },
+  },
+  {
+    id: 'pet-play',
+    label: 'play with the cat or the dog',
+    weight: 0.9,
+    people: 1,
+    plan(ctx) {
+      const near = (ctx.pets ?? []).filter(
+        (p) => Math.hypot(p.pos.x - ctx.from.x, p.pos.y - ctx.from.y) <= PET_PLAY_REACH
+      );
+      const pet = pick(ctx.rng, near);
+      const spot = pet && besidePet(pet.pos, ctx.from);
+      if (!pet || !spot || ctx.taken(spot)) {
+        return null;
+      }
+      // A pat hello first (the director times it to the pet's reaction),
+      // then a game: a feather wand for the cat, a ball for the dog.
+      return [
+        [
+          { spot, pet: pet.id, faceTo: pet.pos, act: 'pat', ms: 2200 },
+          {
+            spot,
+            pet: pet.id,
+            faceTo: pet.pos,
+            act: 'play',
+            prop: pet.kind === 'cat' ? 'wand' : 'ball',
+            ms: between(ctx.rng, 9000, 16000),
+          },
+        ],
+      ];
     },
   },
   {
