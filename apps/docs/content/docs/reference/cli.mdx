@@ -44,7 +44,8 @@ it, rather than opening a second one. Run `agentopia status` to see its address.
 - **The plugin, from its marketplace** (in Claude Code,
   `/plugin install agentopia --marketplace agentopiahq/agentopia`): the same, kept up to
   date by Claude Code. Its hooks run `node` from your `PATH`. `agentopia start` sees it and
-  installs nothing more.
+  installs nothing more. If the desktop app can't find Node (its sessions never show up),
+  use `agentopia install` instead, which pins the Node that ran it.
 - **No plugin**: only sessions started with `agentopia claude` are recorded.
 
 Keep one of these. Running `agentopia claude` with the plugin installed still records the
