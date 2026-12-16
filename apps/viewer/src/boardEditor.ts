@@ -15,6 +15,7 @@ import {
 } from './board';
 import { FONT } from './kit/iso';
 import { MAT, SHEET } from './kit/palette';
+import { loadingDoodle, setDoodleProgress } from './loadingDoodle';
 
 /**
  * The session board, up close. A click on the board in the office opens it
@@ -86,6 +87,11 @@ export class BoardEditor {
   private readonly tools = new Map<Tool, HTMLButtonElement>();
   private content: BoardContent = DEFAULT_BOARD;
   private sessions: SessionBoardReport = emptySessionBoard(0);
+  /** Shown over the columns while the sessions are still being read. */
+  private readonly reading: HTMLDivElement;
+  private readonly readingDoodle: HTMLDivElement;
+  private readonly since = document.createElement('div');
+  private isReading = false;
   private tool: Tool = 'notes';
   private inkDirty = false;
   private readonly onKey = (e: KeyboardEvent): void => {
@@ -141,6 +147,13 @@ export class BoardEditor {
       this.changed();
     });
     this.board.append(this.title, this.tag);
+    // How far back the sessions go, under the title.
+    css(
+      this.since,
+      `position:absolute;top:52px;left:${MARGIN + 8}px;font:400 15px/1.2 ${FONT.hand};` +
+        `color:${SHEET.lead};pointer-events:none;`
+    );
+    this.board.append(this.since);
 
     // The ruled columns, one a stage.
     const colW = (INK_W - MARGIN * 2) / SESSION_STAGES.length;
@@ -173,6 +186,26 @@ export class BoardEditor {
       this.columns.push(notes);
       this.heads.push(label);
     });
+
+    // While the sessions are still being read, a card taped over the middle
+    // columns, where the board counts them up by hand (as the room's board does).
+    this.reading = document.createElement('div');
+    css(
+      this.reading,
+      `position:absolute;left:50%;top:${HEAD_H + 56}px;width:300px;margin-left:-150px;z-index:1;` +
+        'display:none;flex-direction:column;align-items:center;padding:30px 0 18px;' +
+        `background:#fffdf4;border:1px solid ${SHEET.lead};transform:rotate(-1.2deg);` +
+        'box-shadow:3px 5px 8px rgba(31,29,26,0.22);'
+    );
+    const tape = document.createElement('div');
+    css(
+      tape,
+      `position:absolute;top:-12px;left:50%;width:96px;height:26px;margin-left:-48px;` +
+        `background:${MAT.mustard.l};opacity:0.8;transform:rotate(2deg);`
+    );
+    this.readingDoodle = loadingDoodle('reading sessions…', MARKERS.blue, 64);
+    this.reading.append(tape, this.readingDoodle);
+    this.board.appendChild(this.reading);
 
     // The chart of sessions a day, where the room's board has it, and a tab to rub it out.
     this.chart = document.createElement('div');
@@ -240,9 +273,15 @@ export class BoardEditor {
     return this.overlay.style.display !== 'none';
   }
 
-  open(content: BoardContent, sessions: SessionBoardReport): void {
+  open(
+    content: BoardContent,
+    sessions: SessionBoardReport,
+    reading = false,
+    progress: number | null = null
+  ): void {
     this.overlay.style.display = 'flex';
     this.sessions = sessions;
+    this.showReading(reading, progress);
     this.load(content, false);
     this.setTool('notes');
     this.fit();
@@ -261,13 +300,21 @@ export class BoardEditor {
     this.options.onClose();
   }
 
-  /** The sessions moved: their notes follow, wherever the board is open. */
-  setSessions(sessions: SessionBoardReport): void {
+  /** The sessions moved (or are still being read): their notes follow, wherever the board is open. */
+  setSessions(sessions: SessionBoardReport, reading = false, progress: number | null = null): void {
     this.sessions = sessions;
+    this.showReading(reading, progress);
     if (this.isOpen) {
       this.renderNotes();
       this.renderChart();
     }
+  }
+
+  /** The card saying the sessions are still being read, in place of the chart, or neither. */
+  private showReading(reading: boolean, progress: number | null = null): void {
+    this.isReading = reading;
+    this.reading.style.display = reading ? 'flex' : 'none';
+    setDoodleProgress(this.readingDoodle, reading ? progress : null);
   }
 
   /** Show a board; `announce` hands it to the office too (a wipe, a reset). */
@@ -345,6 +392,11 @@ export class BoardEditor {
 
   private renderNotes(): void {
     const now = this.sessions.at;
+    const since = this.sessions.since;
+    this.since.textContent =
+      since === undefined
+        ? ''
+        : `sessions written since ${new Date(since).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}`;
     SESSION_STAGES.forEach((stage, c) => {
       const cards = this.sessions.stages[stage];
       const total = this.sessions.counts[stage];
@@ -400,7 +452,7 @@ export class BoardEditor {
   }
 
   private renderChart(): void {
-    this.chart.style.display = this.content.chart ? 'block' : 'none';
+    this.chart.style.display = this.content.chart && !this.isReading ? 'block' : 'none';
     const days = this.sessions.days;
     const w = this.chartW;
     // The plot: a count over each day's dot, the week along the foot.

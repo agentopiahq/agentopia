@@ -2,7 +2,7 @@ import { UsagePeriod, UsageReport, emptyTotals } from '@agentopia/core';
 
 import { mockUsageReport } from '../mockUsage';
 import { usageStateOf } from '../objects/usageBoard';
-import { SAMPLE_GLANCE, glanceOf, money, tokens, weekdayOf } from '../usage';
+import { SAMPLE_GLANCE, glanceOf, money, readProgressOf, tokens, weekdayOf } from '../usage';
 import { niceStep, periodTitle, pricesNote } from '../usagePanel';
 
 const period = (key: string, label: string, cost: number): UsagePeriod => ({
@@ -170,5 +170,22 @@ describe('mockUsageReport', () => {
       'acme-docs',
       'acme-web',
     ]);
+  });
+});
+
+describe('a long read, as the boards show it', () => {
+  const report = (loading?: UsageReport['loading']): UsageReport =>
+    ({ ...mockUsageReport(Date.UTC(2026, 11, 15, 12)), loading }) as UsageReport;
+
+  it.each([
+    ['no read on', undefined, null],
+    ['nothing whole yet', { done: 0, total: 0 }, { fraction: 0, note: '' }],
+    [
+      'partway',
+      { done: 25, total: 100, through: new Date(2026, 9, 14, 12).getTime() },
+      { fraction: 0.25, note: 'through Oct 14' },
+    ],
+  ])('%s', (_, loading, expected) => {
+    expect(readProgressOf(report(loading))).toEqual(expected);
   });
 });

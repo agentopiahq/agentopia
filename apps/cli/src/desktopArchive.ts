@@ -14,6 +14,12 @@ export interface ArchiveSource {
   refresh(): Promise<void>;
   /** Whether any of these harness session ids belongs to an archived conversation. */
   archived(sessions: readonly string[]): boolean;
+  /** What has been read, to keep between runs; left out, nothing is kept. */
+  snapshot?(): unknown;
+  /** Pick up from a snapshot, before the first refresh; anything damaged is passed over. */
+  restore?(snapshot: unknown): void;
+  /** Grows whenever a record is read: a snapshot is worth keeping again once it moves. */
+  readonly progress?: number;
 }
 
 /** Where the Claude desktop app keeps its sessions, one store per platform (as the emitter has it). */
@@ -42,8 +48,33 @@ export class ClaudeDesktopArchive implements ArchiveSource {
   readonly harness = CLAUDE_HARNESS;
   private readonly records = new Map<string, DesktopRecord>();
   private bySession = new Map<string, boolean>();
+  progress = 0;
 
   constructor(private readonly stores: string[] = desktopStores()) {}
+
+  snapshot(): Array<[string, DesktopRecord]> {
+    return [...this.records];
+  }
+
+  restore(snapshot: unknown): void {
+    if (!Array.isArray(snapshot)) {
+      return;
+    }
+    for (const item of snapshot as unknown[]) {
+      const [path, record] = Array.isArray(item) ? item : [];
+      const r = record as DesktopRecord | undefined;
+      if (
+        typeof path === 'string' &&
+        r &&
+        typeof r.mtimeMs === 'number' &&
+        typeof r.archived === 'boolean' &&
+        Array.isArray(r.sessions) &&
+        r.sessions.every((s) => typeof s === 'string')
+      ) {
+        this.records.set(path, { mtimeMs: r.mtimeMs, sessions: r.sessions, archived: r.archived });
+      }
+    }
+  }
 
   async refresh(): Promise<void> {
     const seen = new Set<string>();
@@ -67,6 +98,7 @@ export class ClaudeDesktopArchive implements ArchiveSource {
     for (const path of this.records.keys()) {
       if (!seen.has(path)) {
         this.records.delete(path);
+        this.progress++;
       }
     }
     const bySession = new Map<string, boolean>();
@@ -95,6 +127,7 @@ export class ClaudeDesktopArchive implements ArchiveSource {
         (id): id is string => typeof id === 'string' && id.length > 0
       );
       this.records.set(path, { mtimeMs, sessions, archived: raw.isArchived === true });
+      this.progress++;
     } catch {
       // Being written, or not a record: read it again next time.
       this.records.delete(path);

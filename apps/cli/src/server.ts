@@ -19,7 +19,7 @@ import {
   resolveSessionId,
 } from './session';
 import { AutoUpdateStatus } from './update/autoUpdate';
-import { ModelsDevPrices, OfficeUsage, UsageSource } from './usage';
+import { FileUsageStore, ModelsDevPrices, OfficeUsage, UsageSource } from './usage';
 import { VERSION } from './version';
 import { ViewerBundle } from './viewerBundle';
 
@@ -78,6 +78,11 @@ export interface OfficeServerOptions {
    * directory unless told otherwise, or nowhere (`null`, a 404).
    */
   board?: BoardSource | null;
+  /**
+   * Start adding up usage and the board as soon as the server is up, so the
+   * office's first look at them finds them ready (or nearly).
+   */
+  warm?: boolean;
   /** Where this server's updater stands, for `/api/server` (the floor only). */
   updateStatus?: () => AutoUpdateStatus | null;
 }
@@ -371,10 +376,18 @@ function handle(
   serveStatic(res, options.viewerDist, url.pathname, bundle);
 }
 
-/** Every harness's usage reader, priced from models.dev when it can be reached. */
+/**
+ * Every harness's usage reader, priced from models.dev when it can be
+ * reached, picking up from what the last run kept.
+ */
 function defaultUsage(): OfficeUsage {
   const readers = usageReaders();
-  return new OfficeUsage(readers, new ModelsDevPrices(readers.map((r) => r.harness)));
+  return new OfficeUsage(
+    readers,
+    new ModelsDevPrices(readers.map((r) => r.harness)),
+    undefined,
+    (harness) => new FileUsageStore(harness)
+  );
 }
 
 /** Every harness's context reader, each bus read on the harness session it is on now. */
@@ -403,6 +416,11 @@ export function startOfficeServer(options: OfficeServerOptions): Promise<Running
   const board = options.board === undefined ? new RecordedBoard() : options.board;
   // Read once, so the server keeps serving its own viewer through an upgrade.
   const bundle = ViewerBundle.load(options.viewerDist);
+  if (options.warm) {
+    const now = Date.now();
+    usage?.report(now).catch(() => undefined);
+    board?.report(now).catch(() => undefined);
+  }
 
   const attempt = (port: number, remaining: number): Promise<RunningServer> =>
     new Promise((resolve, reject) => {

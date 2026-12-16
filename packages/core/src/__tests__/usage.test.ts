@@ -234,6 +234,16 @@ describe('buildUsageReport', () => {
     expect(report.allTime.cost).toBe(15);
   });
 
+  it('leaves out usage from before since, all time included', () => {
+    const report = buildUsageReport(
+      [at('2026-11-14T08:00:00Z'), at('2025-10-31T09:00:00Z', { key: 'old', cost: 8 })],
+      { now, pricesFor, since: Date.parse('2025-11-14T12:00:00Z') }
+    );
+    expect(report.since).toBe(Date.parse('2025-11-14T12:00:00Z'));
+    expect(report.allTime.cost).toBe(1);
+    expect(report.months.some((m) => m.cost === 8)).toBe(false);
+  });
+
   it('lists back to the first day with usage, at least a month of days and a year of months', () => {
     const report = buildUsageReport(
       [at('2026-11-14T08:00:00Z'), at('2026-07-20T08:00:00Z', { key: 'old' })],

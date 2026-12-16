@@ -139,6 +139,13 @@ export function normalizeSessionBoard(raw: unknown, now: number): SessionBoardRe
     board.days = r.days.map(count);
   }
   board.at = count(r.at) || now;
+  if (typeof r.since === 'number' && Number.isFinite(r.since)) {
+    board.since = r.since;
+  }
+  const loading = r.loading as Record<string, unknown> | undefined;
+  if (loading && typeof loading === 'object') {
+    board.loading = { done: count(loading.done), total: count(loading.total) };
+  }
   return board;
 }
 
@@ -233,6 +240,8 @@ export function sampleSessionBoard(now: number): SessionBoardReport {
 
 /** How long the page waits between reports: the server only rereads sessions that moved. */
 export const BOARD_POLL_MS = 5_000;
+/** How long it waits while the server is still on a long read, to show it getting on. */
+export const BOARD_READING_POLL_MS = 1_000;
 
 /**
  * Ask the office server for the board now and every `BOARD_POLL_MS`, handing
@@ -247,6 +256,7 @@ export function pollSessionBoard(
   let stopped = false;
   let timer: ReturnType<typeof setTimeout> | null = null;
   const tick = async (): Promise<void> => {
+    let reading = false;
     try {
       const res = await fetch(url, { cache: 'no-store' });
       if (res.status === 404) {
@@ -254,13 +264,15 @@ export function pollSessionBoard(
         return;
       }
       if (res.ok) {
-        onReport(normalizeSessionBoard(await res.json(), systemClock.now()));
+        const report = normalizeSessionBoard(await res.json(), systemClock.now());
+        reading = Boolean(report.loading);
+        onReport(report);
       }
     } catch {
       // The server went away: try again on the next tick.
     }
     if (!stopped) {
-      timer = setTimeout(() => void tick(), BOARD_POLL_MS);
+      timer = setTimeout(() => void tick(), reading ? BOARD_READING_POLL_MS : BOARD_POLL_MS);
     }
   };
   void tick();

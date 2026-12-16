@@ -111,7 +111,8 @@ describe('Claude Code usage', () => {
   });
 
   it("names an untitled session from the office's recording, else its project", async () => {
-    writeFileSync(join(project, 'sid-2.jsonl'), assistant('d', 'sid-2') + assistant('e', 'sid-3'));
+    writeFileSync(join(project, 'sid-2.jsonl'), assistant('d', 'sid-2'));
+    writeFileSync(join(project, 'sid-3.jsonl'), assistant('e', 'sid-3'));
     const { usage } = office(async (sid) => (sid === 'sid-2' ? 'Desktop title' : undefined));
     const day = await today(usage);
     const sessions = day.projects.flatMap((p) => p.sessions);

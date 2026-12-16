@@ -64,10 +64,12 @@ async function boot(): Promise<void> {
     () => renderer.setUsage('none')
   );
 
-  // The session board: every recorded session by stage, empty until the first report.
-  const noSessions = (): void => renderer.setSessionBoard(emptySessionBoard(systemClock.now()));
-  noSessions();
-  pollSessionBoard((report) => renderer.setSessionBoard(report), noSessions);
+  // The session board: every recorded session by stage, reading until the first report.
+  renderer.setSessionBoard('reading');
+  pollSessionBoard(
+    (report) => renderer.setSessionBoard(report),
+    () => renderer.setSessionBoard(emptySessionBoard(systemClock.now()))
+  );
 
   // Each desk's context: its monitor piles up as it fills, and a tap on the
   // monitor or the desk's name opens the breakdown.

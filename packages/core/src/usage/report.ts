@@ -1,6 +1,6 @@
 import { USAGE_ADAPTERS } from './adapters';
 import { LEAD_AGENT, UsageEntry, totalTokens } from './entry';
-import { PriceTable, costIn } from './prices';
+import { PriceTable, costIn, promptOf } from './prices';
 
 /**
  * Usage, added up the way ccusage does it — by day, by week and by month —
@@ -74,14 +74,27 @@ export interface UsageReport {
   days: UsagePeriod[];
   weeks: UsagePeriod[];
   months: UsagePeriod[];
-  /** Every entry ever read. */
+  /** Every entry read, since `since` when there is one. */
   allTime: UsageTotals;
+  /** Usage before this moment is left out of the report (kept, just not shown). */
+  since?: number;
   /** Models seen that have no price, so their cost reads as 0. */
   unpriced: string[];
   /** Every harness with usage, by id, with the name the ledger shows. */
   harnesses: Array<{ id: string; label: string }>;
   /** Where the prices came from: `models.dev` (fetched `at`), or the tables bundled in code. */
   prices: UsagePricesSource;
+  /** Set while the records are still being read (the first read after an upgrade): what is here so far. */
+  loading?: UsageLoading;
+}
+
+/** How far a long read of the records has got. */
+export interface UsageLoading {
+  /** Bytes of records read, of `total` to read. */
+  done: number;
+  total: number;
+  /** Everything before this moment is counted in full; left out, nothing is yet. */
+  through?: number;
 }
 
 export interface UsagePricesSource {
@@ -112,6 +125,8 @@ export interface UsageReportOptions {
   months?: number;
   /** How many sessions each project lists, per period. */
   topSessions?: number;
+  /** Leave out usage from before this moment: the periods and `allTime` start here. */
+  since?: number;
 }
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -158,7 +173,7 @@ function add(into: UsageTotals, e: Costed): void {
   into.cacheWrite += e.tokens.cacheWrite5m + e.tokens.cacheWrite1h;
   into.cacheRead += e.tokens.cacheRead;
   into.tokens += totalTokens(e.tokens);
-  into.requests += 1;
+  into.requests += e.requests ?? 1;
 }
 
 /** One row being added up: whose it is, and its totals so far. */
@@ -232,13 +247,18 @@ export function buildUsageReport(
   const localDay = (ts: number): number => Math.floor((ts + offsetOf(ts) * 60_000) / DAY_MS);
 
   const today = localDay(options.now);
-  const list = [...entries];
+  const since = options.since;
+  const list = since === undefined ? [...entries] : [...entries].filter((e) => e.ts >= since);
   // Back to the first day anything was used, within reason.
   let earliest = today;
   for (const e of list) {
     earliest = Math.min(earliest, localDay(e.ts));
   }
-  earliest = Math.max(earliest, today - HISTORY_DAYS + 1);
+  earliest = Math.max(
+    earliest,
+    today - HISTORY_DAYS + 1,
+    since === undefined ? -Infinity : localDay(since)
+  );
   const nDays = options.days ?? Math.max(31, today - earliest + 1);
   const nWeeks = options.weeks ?? Math.max(12, (weekStart(today) - weekStart(earliest)) / 7 + 1);
   const nMonths = options.months ?? Math.max(12, monthOf(today) - monthOf(earliest) + 1);
@@ -277,7 +297,9 @@ export function buildUsageReport(
 
   for (const entry of list) {
     const table = pricesFor(entry.harness);
-    const cost = table ? costIn(table, entry.model, entry.tokens, entry.fast) : null;
+    const cost = table
+      ? costIn(table, entry.model, entry.tokens, entry.fast, entry.prompt ?? promptOf(entry.tokens))
+      : null;
     if (cost === null) {
       unpriced.add(entry.model);
     }
@@ -366,5 +388,6 @@ export function buildUsageReport(
     unpriced: [...unpriced].sort(),
     harnesses: [...seen].sort().map((id) => ({ id, label: harnessLabel(id) })),
     prices: options.prices ?? { source: 'bundled' },
+    ...(since === undefined ? {} : { since }),
   };
 }

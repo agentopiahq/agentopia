@@ -123,6 +123,7 @@ export async function watchSession(options: WatchOptions): Promise<number> {
     port: options.port,
     busOverride,
     updateStatus,
+    warm: !sessionId,
   });
   const replayParam = options.replay ? '&replay' : '';
   const url = sessionId ? `${running.url}/?session=${sessionId}${replayParam}` : `${running.url}/`;
@@ -196,7 +197,13 @@ export async function watchSession(options: WatchOptions): Promise<number> {
             `${stamp()}agentopia ${version} did not start; staying on ${VERSION}. ` +
               'It will not be tried again.\n'
           );
-          running = await startOfficeServer({ viewerDist, port, busOverride, updateStatus });
+          running = await startOfficeServer({
+            viewerDist,
+            port,
+            busOverride,
+            updateStatus,
+            warm: !sessionId,
+          });
           record();
           return false;
         },

@@ -2,8 +2,9 @@ import { INK, Iso, V3 } from '../kit/iso';
 import { MAT, SHEET, mix } from '../kit/palette';
 import { plain } from '../styles/context';
 import { SAMPLE_GLANCE, UsageBoardState, UsageGlance, money, tokens } from '../usage';
+import { progressBar, tally } from './tally';
 import { OfficeObject, PieceState, box3 } from './types';
-import { glare, marker } from './wall';
+import { glare, loadingStep, marker, readProgress } from './wall';
 
 /**
  * The usage board: a whiteboard hung over the print corner where the office
@@ -167,11 +168,26 @@ export const usageBoard: OfficeObject = {
               small(`${tokens(glance.today.tokens)} tokens`, z1 - 0.78);
               small(`week ${money(glance.week)}`, z0 + 0.2);
               small(`month ${money(glance.month)}`, z0 + 0.1);
+            } else if (usage === 'reading') {
+              // Counting it up by hand, stroke by stroke, until the first report lands.
+              marker(k, [x0 + 0.16, z1 - 0.52], yy, 'adding up…', 0.12, SHEET.lead);
+              tally(k, x0 + 0.26, z0 + 0.14, yy, 0.3, loadingStep(state), BLUE);
             } else {
-              const note = usage === 'reading' ? 'adding up…' : 'no usage here';
-              marker(k, [x0 + 0.16, z1 - 0.6], yy, note, 0.12, SHEET.lead);
+              marker(k, [x0 + 0.16, z1 - 0.6], yy, 'no usage here', 0.12, SHEET.lead);
             }
-            chart(k, glance, yy);
+            const progress = usage === 'reading' ? readProgress(state) : null;
+            if (progress === null) {
+              chart(k, glance, yy);
+            } else {
+              // A long read (the first after an upgrade): how far it has got, where the chart goes.
+              const note = typeof state?.progressNote === 'string' ? state.progressNote : '';
+              const mid = USAGE_BOARD.z0 + 0.56;
+              marker(k, [-0.08, mid + 0.18], yy, `${Math.floor(progress * 100)}% read`, 0.1, BLUE);
+              progressBar(k, -0.06, 0.96, mid - 0.06, mid + 0.06, yy, progress, BLUE);
+              if (note) {
+                marker(k, [-0.08, mid - 0.28], yy, `counted ${note}`, 0.075, MAT.graphite.d);
+              }
+            }
             if (glance) {
               notes(k, glance, yy + 0.002);
             }

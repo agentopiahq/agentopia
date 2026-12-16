@@ -10,6 +10,7 @@ import {
   PetView,
   SessionBoardReport,
   UsageReport,
+  emptySessionBoard,
 } from '@agentopia/core';
 import {
   Application,
@@ -70,6 +71,7 @@ import { CLUTTER_TONES, TerminalRect, clutterFor, terminalRect } from './monitor
 import { MONITOR_SCREEN, OBJECTS, chairPose } from './objects';
 import { drawObject, measure, partsFor, worldBox } from './objects/bake';
 import { AVATAR, PETS } from './objects/scale';
+import { tallyStep } from './objects/tally';
 import { ObjectPart, PieceState } from './objects/types';
 import { BLIND_DOWN as BLIND_DEFAULT, WINDOW, WINDOW_SPAN, blindZ } from './objects/wall';
 import { Rect, rectTouchesPolygon } from './overlap';
@@ -138,7 +140,7 @@ import {
   useTheme,
 } from './theme';
 import { wrapTitle } from './titleWrap';
-import { UsageBoardState, glanceOf } from './usage';
+import { ReadProgress, UsageBoardState, glanceOf, readProgressOf } from './usage';
 import { UsagePanel } from './usagePanel';
 import { Wind } from './wind';
 import { ZOOM_MAX, ZOOM_STEP, ZoomState, centreOn, panRoom } from './zoom';
@@ -1082,6 +1084,13 @@ export class CartoonRenderer {
   /** Every session by stage, for the session board; unset, its authored afternoon (stories). */
   private sessions: SessionBoardReport | undefined = undefined;
   private sessionsKey = '';
+  /** Whether the session board is still waiting on its first report. */
+  private sessionsReading = false;
+  /** How far a long read of the usage, and of the sessions, has got, while one is on. */
+  private usageProgress: ReadProgress | null = null;
+  private sessionsProgress: number | null = null;
+  /** Where the boards' "still reading" doodle is in its loop (`tally.ts`). */
+  private loadingStep = 0;
   /** The piece the popover is open on, and the piece under the pointer. */
   private open: Baked | null = null;
   private hovering = false;
@@ -1659,7 +1668,13 @@ export class CartoonRenderer {
     const key = pieceKey(piece);
     const state = this.store.get(key);
     if (piece.name === 'mobileBoard') {
-      return { ...state, inkImage: this.inkImages.get(key), sessions: this.sessions };
+      const loading = this.sessionsReading
+        ? {
+            loading: this.loadingStep,
+            ...(this.sessionsProgress === null ? {} : { progress: this.sessionsProgress }),
+          }
+        : {};
+      return { ...state, inkImage: this.inkImages.get(key), sessions: this.sessions, ...loading };
     }
     if (piece.name === 'clock') {
       return { ...state, minutes: this.clockMinute };
@@ -1668,7 +1683,15 @@ export class CartoonRenderer {
       return { ...state, sky: this.sky };
     }
     if (piece.name === 'usageBoard' && this.usage !== undefined) {
-      return { ...state, usage: this.usage };
+      const progress = this.usageProgress;
+      const loading =
+        this.usage === 'reading'
+          ? {
+              loading: this.loadingStep,
+              ...(progress ? { progress: progress.fraction, progressNote: progress.note } : {}),
+            }
+          : {};
+      return { ...state, usage: this.usage, ...loading };
     }
     const chair = this.chairPoses.get(key);
     if (chair) {
@@ -2504,6 +2527,7 @@ export class CartoonRenderer {
     // runs a day an hour on the same local minutes, so it moves on in steps
     // of a few seconds.
     const now = this.wallClock?.now() ?? frame.at;
+    this.stepLoading(now, moved);
     const local = minutesOfDay(now);
     const minute = Math.floor(local);
     if (minute !== this.clockMinute) {
@@ -2852,7 +2876,12 @@ export class CartoonRenderer {
       this.hint?.hide();
       const board = normalizeBoard(this.store.wanted(hit.key).board ?? DEFAULT_BOARD);
       this.editingBoard = hit;
-      this.editor?.open(board, this.sessions ?? sampleSessionBoard(this.calendar?.now() ?? 0));
+      this.editor?.open(
+        board,
+        this.sessions ?? sampleSessionBoard(this.calendar?.now() ?? 0),
+        this.sessionsReading,
+        this.sessionsProgress
+      );
     }
     this.hover(e);
   }
@@ -3018,7 +3047,11 @@ export class CartoonRenderer {
    * (`mockUsage.ts`), and the ledger says so.
    */
   setUsage(report: UsageReport | 'reading' | 'none', options: { demo?: boolean } = {}): void {
-    this.usage = typeof report === 'object' ? glanceOf(report) : report;
+    // A long read's report so far: the ledger shows what it has, but today's
+    // numbers are the last to be counted, so the board shows how far it has got.
+    this.usageProgress = typeof report === 'object' ? readProgressOf(report) : null;
+    this.usage =
+      typeof report !== 'object' ? report : this.usageProgress ? 'reading' : glanceOf(report);
     this.usagePanel?.update(report, options);
     for (const baked of this.mounted) {
       if (baked.piece.name === 'usageBoard') {
@@ -3028,14 +3061,48 @@ export class CartoonRenderer {
   }
 
   /**
+   * While a board waits on its first report, move its doodle on a step when
+   * one is due: the board is redrawn a few times a second, like a flip book.
+   */
+  private stepLoading(now: number, moved: Set<string>): void {
+    const usage = this.usage === 'reading';
+    if (!usage && !this.sessionsReading) {
+      return;
+    }
+    const step = tallyStep(now);
+    if (step === this.loadingStep) {
+      return;
+    }
+    this.loadingStep = step;
+    for (const baked of [...this.standing, ...this.mounted]) {
+      const name = baked.piece.name;
+      if ((usage && name === 'usageBoard') || (this.sessionsReading && name === 'mobileBoard')) {
+        moved.add(baked.key);
+      }
+    }
+  }
+
+  /**
    * Every recorded session by stage, from the server (`/api/board`), or made
    * up where there is none: the board in the room redraws when what it shows
-   * changes, and the board open up close follows along.
+   * changes, and the board open up close follows along. `reading` until the
+   * first report lands: the board counts on its fingers meanwhile.
    */
-  setSessionBoard(report: SessionBoardReport): void {
+  setSessionBoard(next: SessionBoardReport | 'reading'): void {
+    const report = next === 'reading' ? emptySessionBoard(this.calendar?.now() ?? 0) : next;
+    // A long read's report so far shows what is read, and how far it has got.
+    const loading = next === 'reading' ? undefined : next.loading;
+    const reading = next === 'reading' || Boolean(loading);
+    const progress = loading ? (loading.total > 0 ? loading.done / loading.total : 0) : null;
+    const changed = reading !== this.sessionsReading || progress !== this.sessionsProgress;
+    this.sessionsReading = reading;
+    this.sessionsProgress = progress;
     this.sessions = report;
-    this.editor?.setSessions(report);
+    this.editor?.setSessions(report, reading, progress);
     const key = sessionBoardKey(report);
+    if (changed) {
+      this.sessionsKey = '';
+    }
     if (key === this.sessionsKey) {
       return;
     }

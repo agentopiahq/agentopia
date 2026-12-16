@@ -8,18 +8,18 @@ import {
   choreographyFor,
 } from '@agentopia/core';
 
-import { Moment, mountMoments } from './lib/moments';
+import { Moment, mountMoments } from './moments';
 import {
   approvalDeniedScenario,
   approvalRequestScenario,
   briefScenario,
   turnUserScenario,
   workerStopScenario,
-} from './lib/scenarios';
+} from './scenarios';
 
 /**
- * Interactions: everything two figures in the office do together, one grid
- * per pair. An agent (a lead, a helper or a resident) with the cat and the
+ * Interactions: everything two figures in the office do together, one
+ * story per moment, grouped by pair (`../interactions/`). An agent (a lead, a helper or a resident) with the cat and the
  * dog; a lead with you, the human; agents with each other; and you, the
  * human, with the pets. Each cell is the real floor, found and framed up close (see
  * `lib/moments.ts`), so the grid is the checklist for how every meeting looks.
@@ -149,7 +149,7 @@ function together(match: (a: Actor) => boolean, other: (a: Actor) => boolean): M
   };
 }
 
-const AGENT_AND_PET: Moment[] = [
+export const AGENT_AND_PET: Moment[] = [
   {
     label: 'pats the cat in passing',
     idleLife: OFFICE_IDLE_LIFE,
@@ -194,7 +194,7 @@ const AGENT_AND_PET: Moment[] = [
   },
 ];
 
-const AGENT_AND_HUMAN: Moment[] = [
+export const AGENT_AND_HUMAN: Moment[] = [
   {
     label: 'you give it a prompt',
     events: turnUserScenario().events,
@@ -220,7 +220,7 @@ const AGENT_AND_HUMAN: Moment[] = [
   },
 ];
 
-const AGENT_AND_AGENT: Moment[] = [
+export const AGENT_AND_AGENT: Moment[] = [
   {
     label: 'a chat between two',
     idleLife: OFFICE_IDLE_LIFE,
@@ -253,7 +253,7 @@ const AGENT_AND_AGENT: Moment[] = [
   },
 ];
 
-const HUMAN_AND_PET: Moment[] = [
+export const HUMAN_AND_PET: Moment[] = [
   {
     label: 'you pat the cat',
     idleLife: OFFICE_IDLE_LIFE,
@@ -291,15 +291,10 @@ const HUMAN_AND_PET: Moment[] = [
 
 const CELL = { w: 300, h: 220 };
 
-const sheet = (moments: readonly Moment[], cols = 3) => ({
-  render: () => mountMoments({ moments, registry, cols, cell: CELL }),
+/**
+ * One moment on its own, as a story: each searches the real floor (several
+ * idle-life runs, for some) for its moment, too slow to load many as a grid.
+ */
+export const interaction = (moment: Moment) => ({
+  render: () => mountMoments({ moments: [moment], registry, cols: 1, cell: CELL }),
 });
-
-export default {
-  title: 'Interactions',
-};
-
-export const AgentAndPet = { name: 'Agent and pet', ...sheet(AGENT_AND_PET) };
-export const AgentAndHuman = { name: 'Agent and human', ...sheet(AGENT_AND_HUMAN) };
-export const AgentAndAgent = { name: 'Agent and agent', ...sheet(AGENT_AND_AGENT) };
-export const HumanAndPet = { name: 'Human and pet', ...sheet(HUMAN_AND_PET, 2) };
