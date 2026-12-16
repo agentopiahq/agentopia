@@ -1,5 +1,15 @@
 # agentopiahq
 
+## `0.8.0` - 2026-12-15
+
+### Minor Changes
+
+- [#134](https://github.com/agentopiahq/agentopia/pull/134) [`aa307c4`](https://github.com/agentopiahq/agentopia/commit/aa307c49e15dff697d20cfac8393b8931f5a00f8) - `agentopia doctor` now reports on auto-update: whether it is on (in your shell and in the office server), whether the office runs in the background or the foreground, the version it runs against the one downloaded and npm's latest, when npm was last asked and what it said (or why it failed), and any downloaded update waiting for busy sessions to finish, with the time it switches anyway.
+
+- [#136](https://github.com/agentopiahq/agentopia/pull/136) [`9ea3872`](https://github.com/agentopiahq/agentopia/commit/9ea387268608f56e1c6d7636d8bc68f85403ec21) - Idle time in the office now includes the cat and the dog: someone may stop to pat one as it wanders by, or go over to play with it: the cat chases a feather on a wand, and the dog plays fetch, running after the ball and bringing it back. You (the human in the office) do too, and then go back to where you were.
+
+- [#125](https://github.com/agentopiahq/agentopia/pull/125) [`745a422`](https://github.com/agentopiahq/agentopia/commit/745a422bbe88fe7cb2d371431df29edcef68da74) - The usage board and the session board come up quickly after the first run: what they have counted is kept in `~/.agentopia/cache`, a file per month, so a restart reads only what your agents wrote since. The first run after the upgrade reads your whole history once, oldest first, keeping each month as it goes, so stopping it partway loses nothing. Meanwhile the boards say how far it has got with a bar drawn in marker, the ledger shows your history so far, and the session board shows sessions as they are read, newest first. Both boards now show the last year: the session board the sessions written in it, the usage board and ledger the usage in it. Older recordings and transcripts are never read, and nothing already counted is deleted. Usage is now counted once per response even when a forked or resumed session copies earlier ones, and a session's cost stays in the history after Claude Code deletes its transcript.
+
 ## `0.7.0` - 2026-12-14
 
 ### Minor Changes
