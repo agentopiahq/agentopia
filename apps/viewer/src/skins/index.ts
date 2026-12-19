@@ -1,7 +1,9 @@
 import { claudeSkin } from './claude';
+import { codexSkin } from './codex';
 import { Skin } from './types';
 
 export * from './claude';
+export * from './codex';
 export * from './types';
 
 /**
@@ -10,6 +12,7 @@ export * from './types';
  */
 export const SKINS: Record<string, Skin> = {
   claude: claudeSkin,
+  codex: codexSkin,
 };
 
 /**
