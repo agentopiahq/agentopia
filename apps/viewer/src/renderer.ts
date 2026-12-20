@@ -1048,7 +1048,7 @@ export class CartoonRenderer {
   /** Each desk's task chair, as its separately sorted parts. */
   private deskChairs: Baked[][] = [];
   private clockMinute = -1;
-  /** The ISO week the office is in, by the wall clock: the session board's sprint. 0 until the first frame. */
+  /** The ISO week, for the session board's sprint number. */
   private boardWeek = 0;
   /** The step of real time the sky outside was last drawn at (see `SKY_STEP_MS`). */
   private skyStep = -1;
@@ -2551,7 +2551,6 @@ export class CartoonRenderer {
           moved.add(baked.key);
         }
       }
-      // A new week starts a new sprint on the session board.
       const week = isoWeek(now);
       if (week !== this.boardWeek) {
         this.boardWeek = week;

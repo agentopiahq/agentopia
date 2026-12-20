@@ -63,7 +63,7 @@ export interface BoardContent {
 export const INK_W = 980;
 export const INK_H = 400;
 
-/** The board the office starts with: this week's sprint. */
+/** The board the office starts with. */
 export const DEFAULT_BOARD: BoardContent = {
   title: 'Sprint',
   tag: 'ship it!',
@@ -90,11 +90,7 @@ export function isoWeek(ms: number): number {
 
 const SPRINT = /^(\s*sprint)(\s*#?\s*)(\d*)\s*$/i;
 
-/**
- * The title as the board letters it: a sprint (`Sprint`, `Sprint 14`,
- * `sprint #3`) is always this week's, its number the ISO week; any other
- * title is left as written.
- */
+/** A `Sprint` title (`Sprint 14`, `sprint #3`) numbered by the week; any other title as written. */
 export function boardTitle(title: string, week: number): string {
   const sprint = SPRINT.exec(title);
   if (!sprint) {

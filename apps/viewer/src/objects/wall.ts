@@ -178,7 +178,6 @@ export const whiteboard: OfficeObject = {
     const sessions =
       (state?.sessions as SessionBoardReport | undefined) ?? sampleSessionBoard(SAMPLE_AT);
     const ink = state?.inkImage as CanvasImageSource | undefined;
-    // This week's sprint: the week the office is in, or the sessions' week when not told.
     const week = typeof state?.week === 'number' ? state.week : isoWeek(sessions.at);
     const x0 = -1.75;
     const x1 = 1.75;

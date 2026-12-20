@@ -322,7 +322,6 @@ export class BoardEditor {
   /** Show a board; `announce` hands it to the office too (a wipe, a reset). */
   private load(content: BoardContent, announce = true): void {
     this.content = content;
-    // Lettered as the office letters it: a sprint is this week's.
     this.title.textContent = boardTitle(content.title, isoWeek(this.sessions.at));
     this.tag.textContent = content.tag;
     this.renderNotes();
