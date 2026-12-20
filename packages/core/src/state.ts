@@ -287,9 +287,13 @@ export function reduce(state: SessionState, event: AgentopiaEvent): SessionState
       };
 
     case 'turn.stop':
+      // A call that has not reported back by the end of the turn never will:
+      // it was interrupted, or denied without a word. Helpers are left be;
+      // one sent off in the background works on after its lead's turn.
       return {
         ...base,
         phase: 'waiting_on_user',
+        workers: patchWorker(base.workers, event.worker, (worker) => ({ ...worker, tools: {} })),
         counters: { ...base.counters, turns: base.counters.turns + 1 },
       };
 
@@ -357,8 +361,21 @@ export function reduce(state: SessionState, event: AgentopiaEvent): SessionState
         counters: { ...base.counters, approvals: base.counters.approvals + 1 },
       };
 
-    case 'approval.denied':
-      return { ...base, phase: 'working' };
+    case 'approval.denied': {
+      // The call you said no to never runs.
+      const tool = event.tool;
+      return {
+        ...base,
+        phase: 'working',
+        workers: tool
+          ? patchWorker(base.workers, event.worker, (worker) => {
+              const tools = { ...worker.tools };
+              delete tools[toolSlot(tool)];
+              return { ...worker, tools };
+            })
+          : base.workers,
+      };
+    }
 
     case 'context.compact':
       return {

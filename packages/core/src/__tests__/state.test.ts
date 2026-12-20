@@ -87,6 +87,44 @@ describe('reduce', () => {
     expect(oneDone.workers[LEAD_WORKER].toolCount).toBe(1);
   });
 
+  it.each<[string, AgentopiaEvent['meta']]>([
+    ['a stop', undefined],
+    ['an interrupt', { interrupted: true }],
+    ['a failed stop', { error: 'rate limited' }],
+  ])('%s ends the lead calls that never reported back, not a helper', (_, meta) => {
+    const state = reduceAll([
+      event('session.start'),
+      event('tool.start', { tool: { id: 'b1', name: 'Bash', kind: 'execute', status: 'pending' } }),
+      event('worker.start', { worker: 'a1' }),
+      event('tool.start', {
+        worker: 'a1',
+        tool: { id: 'g1', name: 'Grep', kind: 'search', status: 'pending' },
+      }),
+      event('turn.stop', { meta }),
+    ]);
+
+    expect(inFlight(state.workers[LEAD_WORKER])).toEqual([]);
+    expect(state.workers[LEAD_WORKER].toolCount).toBe(0);
+    expect(inFlight(state.workers.a1).map((t) => t.id)).toEqual(['g1']);
+    expect(state.phase).toBe('waiting_on_user');
+  });
+
+  it.each<[string, Partial<NonNullable<AgentopiaEvent['tool']>>]>([
+    ['by id', { id: 'b2' }],
+    ['by name, with no id', { id: undefined }],
+  ])('approval.denied ends the call it denies, %s', (_, denied) => {
+    const tool = { name: 'Bash', kind: 'execute' as const, status: 'pending' as const };
+    const state = reduceAll([
+      event('session.start'),
+      event('tool.start', { tool: { ...tool, id: 'b1', name: 'Read', kind: 'read' } }),
+      event('tool.start', { tool: { ...tool, ...denied } }),
+      event('approval.denied', { tool: { ...tool, ...denied } }),
+    ]);
+
+    expect(inFlight(state.workers[LEAD_WORKER]).map((t) => t.name)).toEqual(['Read']);
+    expect(state.phase).toBe('working');
+  });
+
   it('falls back to one slot per tool name when the harness gives no id', () => {
     const started = reduceAll([
       toolEvent('tool.start', { status: 'in_progress', detail: 'a.ts' }),
