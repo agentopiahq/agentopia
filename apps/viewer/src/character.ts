@@ -1213,6 +1213,11 @@ interface Build {
   /** How far in from Claude's the arms and the legs leave the torso. */
   armIn: number;
   legIn: number;
+  /**
+   * How much bigger than Claude the whole figure is drawn, about the soles of
+   * its feet (or its seat, sitting). Its outlines stay Claude's weight.
+   */
+  grow: number;
 }
 
 const CLAUDE_BUILD: Build = {
@@ -1221,6 +1226,7 @@ const CLAUDE_BUILD: Build = {
   neck: null,
   armIn: 0,
   legIn: 0,
+  grow: 1,
 };
 
 const SLIM_BUILD: Build = {
@@ -1234,7 +1240,59 @@ const SLIM_BUILD: Build = {
   },
   armIn: CLOUD_BUILD.slim,
   legIn: CLOUD_BUILD.baseSlim,
+  grow: CLOUD_BUILD.grow,
 };
+
+/** Where the soles of the feet meet the floor, standing. */
+const SOLE_Y = GROUND_Y + FOOT_RY * 0.8;
+
+/**
+ * Where a figure drawn bigger than Claude grows from: the soles of its feet
+ * standing, the seat under it sitting, so it stays on the floor or the chair.
+ */
+function growFrom(sit: number): number {
+  const k = Math.min(1, Math.max(0, sit));
+  const e = k * k * (3 - 2 * k);
+  const seat = SIT_Y + TORSO_DROP + TORSO_RY;
+  return SOLE_Y + (seat - SOLE_Y) * e;
+}
+
+/** How much `strokeWeight` thins every line set on a context: 1, none. */
+interface Weight {
+  thin: number;
+}
+
+const WEIGHTS = new WeakMap<Ctx, Weight>();
+
+/**
+ * Every line width set on `g` divided by the returned weight's `thin`, so a
+ * figure drawn bigger can keep Claude's outline weight. Set up once per
+ * context; set `thin` back to 1 for what should grow with the figure.
+ */
+function strokeWeight(g: Ctx): Weight {
+  const known = WEIGHTS.get(g);
+  if (known) {
+    return known;
+  }
+  const weight = { thin: 1 };
+  WEIGHTS.set(g, weight);
+  const inner =
+    Object.getOwnPropertyDescriptor(g, 'lineWidth') ??
+    Object.getOwnPropertyDescriptor(Object.getPrototypeOf(g), 'lineWidth');
+  if (inner?.get && inner.set) {
+    const { get, set } = inner;
+    Object.defineProperty(g, 'lineWidth', {
+      configurable: true,
+      get(): number {
+        return (get.call(this) as number) * weight.thin;
+      },
+      set(v: number) {
+        set.call(this, v / weight.thin);
+      },
+    });
+  }
+  return weight;
+}
 
 const HEADS: Record<HeadKind, Head> = {
   rays: {
@@ -2229,8 +2287,21 @@ export class AgentRig {
       g.globalAlpha = 1;
     }
 
+    // Drawn bigger than Claude, the figure keeps Claude's outline weight; its
+    // face and hair grow with it.
+    const weight = strokeWeight(g);
+    const grow = head.build.grow;
+    const root = growFrom(sit);
+    // Thought dots are Claude's size whatever the figure's, off the top of its head.
     if (pose.thought) {
-      drawThought(g, clock, pose.body.y - head.top);
+      weight.thin = 1;
+      drawThought(g, clock, root + (pose.body.y - head.top - root) * grow);
+    }
+    weight.thin = grow;
+    if (grow !== 1) {
+      g.translate(0, root);
+      g.scale(grow, grow);
+      g.translate(0, -root);
     }
     if (pose.wheel) {
       drawWheel(g, pose.wheel, tone);
@@ -2297,14 +2368,17 @@ export class AgentRig {
     if (sweater) {
       drawSweater(g, sweater, actor.facing, pose.back, tone, head);
     }
+    weight.thin = 1;
     if (skin.hair) {
       drawHair(g, skin.hair, actor.facing, body[0]);
     }
     if (!pose.back) {
       const look = faceOf(pose.look, head);
       features(g, () => drawFace(g, look, actor.facing, tone, head.face, skin.blush));
+      weight.thin = grow;
       drawFront(g, pose, actor.facing, tone, head.build, sweater?.body);
     }
+    weight.thin = grow;
     g.restore();
     // The arms nearer you than the body, over it: outlined in their own
     // right, as the hand under the chin is.

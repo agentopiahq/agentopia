@@ -80,9 +80,15 @@ const renderY = (y: number): number => rig(0, 197.9 + (y - 665) / 2.43)[1];
  * The slimmer body the cloud sits on, against Claude's: the torso 9 render
  * pixels narrower each side, out of a neck 15 narrower that flares into the
  * shoulders below the head. Arms and legs are Claude's own, moved in with it:
- * the arms the whole 9, the legs only as far as the base narrows.
+ * the arms the whole 9, the legs only as far as the base narrows. Then all of
+ * it scaled up.
  */
 export const CLOUD_BUILD = {
+  /**
+   * The whole figure, drawn this much bigger about the soles of its feet, so
+   * the slim torso comes out Claude's width; its outlines stay Claude's weight.
+   */
+  grow: 1.1957,
   slim: 9 * PX,
   baseSlim: 4.05 * PX,
   neck: { slim: 15 * PX, to: renderY(500), via: renderY(518), out: renderY(528) },
