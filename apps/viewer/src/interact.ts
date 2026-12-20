@@ -9,7 +9,8 @@ import { MARGIN_NOTES, RoomPiece } from './room';
  * An object that does one thing toggles at once: a door swings open, a
  * screen goes dark. One that does several opens a small popover of
  * controls beside it: a blind goes up, half or down. The session board opens
- * an editor of its own, and the usage board its ledger. Everything else is scenery, and a click on it is a
+ * an editor of its own, the usage board its ledger, and the projection screen
+ * the agents' plan usage. Everything else is scenery, and a click on it is a
  * click on the floor.
  *
  * The margin labels stay off the sheet until they are wanted: a click on a
@@ -70,7 +71,8 @@ export type Interaction =
       sheet?: boolean;
     }
   | { kind: 'board'; hint: string }
-  | { kind: 'usage'; hint: string };
+  | { kind: 'usage'; hint: string }
+  | { kind: 'limits'; hint: string };
 
 const num = (state: PieceState, key: string, fallback: number): number => {
   const v = state[key];
@@ -150,22 +152,7 @@ export const INTERACTIONS: Partial<Record<ObjectName, Interaction>> = {
     fallback: true,
     hint: (on) => (on ? 'turn the screen off' : 'turn the screen on'),
   },
-  projectionScreen: {
-    kind: 'menu',
-    hint: 'work the projection screen',
-    controls: (state) => {
-      const up = num(state, 'up', 1) >= 0.5;
-      const slides = state.slides === true;
-      return [
-        { label: up ? 'Roll it down' : 'Pull it up', active: false, patch: { up: up ? 0 : 1 } },
-        {
-          label: slides ? 'Slides off' : 'Slides on',
-          active: slides,
-          patch: slides ? { slides: false } : { slides: true, up: 1 },
-        },
-      ];
-    },
-  },
+  projectionScreen: { kind: 'limits', hint: 'open the plan usage' },
   mobileBoard: { kind: 'board', hint: 'open the session board' },
   usageBoard: { kind: 'usage', hint: 'open the usage ledger' },
 };
@@ -208,7 +195,7 @@ const OWN: Partial<Record<ObjectName, Annotation>> = {
   windowBlind: { title: 'WINDOWS', note: 'let the sun in, or keep it out' },
   windowBlind2: { title: 'WINDOWS', note: 'let the sun in, or keep it out' },
   windowBlind3: { title: 'WINDOWS', note: 'let the sun in, or keep it out' },
-  projectionScreen: { title: 'PROJECTION SCREEN', note: 'for the company all-hands' },
+  projectionScreen: { title: 'PROJECTION SCREEN', note: "the agents' plan usage" },
   mobileBoard: { title: 'SESSION BOARD', note: 'every session, by stage' },
   usageBoard: { title: 'USAGE BOARD', note: 'tokens and spend, by day' },
 };

@@ -1,8 +1,10 @@
-import { FONT, INK, Iso, V3, ellipse, lift, plane, roundRect } from '../kit/iso';
-import { MAT, Mat, SHEET, mix } from '../kit/palette';
+import { INK, Iso, V3, ellipse, lift, plane, roundRect } from '../kit/iso';
+import { MAT, Mat, mix } from '../kit/palette';
 import { SEAT_Z } from './chair';
+import { limitsSlide, limitsStateOf } from './limitsSlide';
 import { AVATAR } from './scale';
-import { OfficeObject, box3, flag, frac } from './types';
+import { OfficeObject, box3, frac } from './types';
+import { loadingStep } from './wall';
 
 /**
  * The lounge and the huddle corner: a sofa, an armchair, a bean bag beside a
@@ -493,17 +495,18 @@ export const cafeTable: OfficeObject = {
   },
 };
 
-/** The all-hands screen's white surface, in its own frame. */
+/** The projection screen's white surface, in its own frame. */
 const SCREEN = { hx: 1.3, z0: 0.55, z1: 2.45 } as const;
 
 /**
- * A pull-up projection screen for the company all-hands: a matte white
- * surface in a thin black border, drawn up out of an aluminium case on the
- * floor on a centre post. Its front (+y) faces the sofas.
+ * A pull-up projection screen: a matte white surface in a thin black border,
+ * drawn up out of an aluminium case on the floor on a centre post. Its front
+ * (+y) faces the sofas, and it shows the agents' plan usage (`limitsSlide.ts`,
+ * from its `limits` state) whenever it is up.
  */
 export const projectionScreen: OfficeObject = {
   name: 'Projection screen',
-  blurb: 'A white pull-up projection screen, for the company all-hands.',
+  blurb: "A pull-up projection screen showing the agents' plan usage.",
   bounds: box3([-SCREEN.hx - 0.15, -0.25, 0], [SCREEN.hx + 0.15, 0.25, SCREEN.z1 + 0.1]),
   footprint: box3([-SCREEN.hx - 0.1, -0.18, 0], [SCREEN.hx + 0.1, 0.18, SCREEN.z1]),
 
@@ -516,7 +519,6 @@ export const projectionScreen: OfficeObject = {
     const { hx } = SCREEN;
     // Pulled up out of its case by `up`; rolled away, only the bar shows.
     const up = frac(state, 'up', 1);
-    const slides = flag(state, 'slides', false);
     const z1 = 0.14 + (SCREEN.z1 - 0.14) * up;
     const z0 = Math.min(SCREEN.z0, z1 - 0.06);
     k.sorted((add) => {
@@ -547,8 +549,8 @@ export const projectionScreen: OfficeObject = {
               ];
               if (z1 - z0 > 0.1) {
                 k.shape(white, k.grade(white, [0, 1, 0], '#fbfbf8'), INK.hair);
-                if (slides && up > 0.9) {
-                  slide(k, hx, z0, z1 - 0.06);
+                if (up > 0.9) {
+                  limitsSlide(k, hx, z0, z1 - 0.06, limitsStateOf(state), loadingStep(state));
                 }
               }
             },
@@ -559,47 +561,3 @@ export const projectionScreen: OfficeObject = {
     });
   },
 };
-
-/** The all-hands deck, thrown on the screen: a title, a chart and a few bullets. */
-function slide(k: Iso, hx: number, z0: number, z1: number): void {
-  const y = 0.017;
-  const x0 = -hx + 0.16;
-  const x1 = hx - 0.16;
-  const h = z1 - z0;
-  const quad = (a: number, b: number, c: number, d: number): V3[] => [
-    [a, y, c],
-    [b, y, c],
-    [b, y, d],
-    [a, y, d],
-  ];
-  // A soft glow where the light lands, then the slide's own content.
-  k.fill(quad(x0 - 0.06, x1 + 0.06, z0 + 0.04, z1 - 0.04), '#fff3c4', 0.35);
-  k.fill(quad(x0, x1 * 0.2, z1 - h * 0.2, z1 - h * 0.1), MAT.cobalt.m);
-  k.text([x0, y + 0.001, z1 - h * 0.32], [1, 0, 0], [0, 0, 1], 'Q4 all-hands', 0.13 * k.unit, {
-    color: SHEET.ink,
-    font: FONT.hand,
-    align: 'left',
-  });
-  for (let i = 0; i < 3; i++) {
-    const z = z1 - h * (0.48 + i * 0.13);
-    k.dot([x0 + 0.04, y + 0.001, z + 0.02], 1.4, MAT.tomato.m);
-    k.line(
-      [
-        [x0 + 0.12, y + 0.001, z + 0.02],
-        [x0 + 0.9 - i * 0.2, y + 0.001, z + 0.02],
-      ],
-      1.2,
-      false,
-      SHEET.lead
-    );
-  }
-  const bars = [0.35, 0.5, 0.45, 0.72, 0.9];
-  bars.forEach((v, i) => {
-    const bx = 0.25 + i * 0.22;
-    k.shape(
-      quad(bx, bx + 0.14, z0 + 0.12, z0 + 0.12 + v * h * 0.55),
-      i === 4 ? MAT.tomato.m : MAT.mint.m,
-      INK.hair
-    );
-  });
-}
