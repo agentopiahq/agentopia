@@ -13,7 +13,7 @@ import { FONT } from '../../kit/iso';
 import { SHEET } from '../../kit/palette';
 import { CartoonRenderer } from '../../renderer';
 import { activeTheme } from '../../theme';
-import { TimedEvent, isSnapshotCapture, playToggle } from './harness';
+import { TimedEvent, isSnapshotCapture, playToggle, showMockUsage } from './harness';
 
 /**
  * The moment sheet: a grid of small windows on the office, each one up close
@@ -228,6 +228,7 @@ export function mountMoments(options: SheetOptions): HTMLElement {
       if (disposed) {
         return;
       }
+      showMockUsage(renderer);
       if (isSnapshotCapture()) {
         // One still frame, a breath into the moment.
         const still = moment.still ?? STILL_MS;

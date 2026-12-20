@@ -72,9 +72,12 @@ export function glanceOf(report: UsageReport): UsageGlance {
   };
 }
 
-/** The board as authored: a believable day, for the stories and the marketing site's office. */
+/**
+ * The board as authored: a believable day, for a board drawn with no usage
+ * (the objects story). Today matches the made-up usage's day (`mockUsage.ts`).
+ */
 export const SAMPLE_GLANCE: UsageGlance = {
-  today: { cost: 18.4, tokens: 31_200_000 },
+  today: { cost: 8.17, tokens: 9_300_000 },
   week: 96.2,
   month: 412,
   days: [
@@ -84,12 +87,12 @@ export const SAMPLE_GLANCE: UsageGlance = {
     { label: 'W', cost: 11.2 },
     { label: 'T', cost: 9.6 },
     { label: 'F', cost: 13.7 },
-    { label: 'S', cost: 18.4 },
+    { label: 'S', cost: 8.17 },
   ],
   agents: [
-    { label: 'Lead', cost: 12.9 },
-    { label: 'Explore', cost: 3.8 },
-    { label: 'Plan', cost: 1.7 },
+    { label: 'Lead', cost: 5.73 },
+    { label: 'Explore', cost: 1.69 },
+    { label: 'Plan', cost: 0.75 },
   ],
 };
 

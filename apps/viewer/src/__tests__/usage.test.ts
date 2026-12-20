@@ -157,6 +157,12 @@ describe('mockUsageReport', () => {
     expect(today.key).toBe(a.days[a.days.length - 1].key);
   });
 
+  it("comes to the board's sample day today", () => {
+    // Local noon, so all of today's made-up work lands on today wherever the test runs.
+    const noon = new Date(2026, 10, 14, 12).getTime();
+    expect(money(mockUsageReport(noon).days.at(-1)!.cost)).toBe(money(SAMPLE_GLANCE.today.cost));
+  });
+
   it('has subagents beside the lead, and named sessions in projects', () => {
     const month = mockUsageReport(now).months.at(-1)!;
     expect(month.agents.map((r) => r.label)).toEqual(

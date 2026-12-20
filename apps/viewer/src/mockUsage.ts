@@ -39,7 +39,8 @@ const AGENTS = [
 const MODELS = ['claude-opus-5-5', 'claude-opus-5-5', 'claude-opus-5-5', 'claude-sonnet-5-5'];
 
 export function mockUsageEntries(now: number, days = 120): UsageEntry[] {
-  const rng = seededRng(14);
+  // Picked so the day of `now` (from 8 am on) comes to $8.17, the board's authored sample day.
+  const rng = seededRng(703);
   const pick = <T>(list: T[]): T => list[Math.floor(rng() * list.length)];
   const out: UsageEntry[] = [];
   for (let d = 0; d < days; d++) {

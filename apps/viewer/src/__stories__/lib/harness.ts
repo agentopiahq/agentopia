@@ -8,6 +8,7 @@ import {
   seededRng,
 } from '@agentopia/core';
 
+import { mockUsageReport } from '../../mockUsage';
 import { CartoonRenderer } from '../../renderer';
 import { activeTheme } from '../../theme';
 
@@ -93,6 +94,20 @@ const SETTLED = new Set(['idle', 'thinking', 'waiting', 'pacing', 'napping']);
  */
 export function isSnapshotCapture(): boolean {
   return typeof navigator !== 'undefined' && /Chromatic/.test(navigator.userAgent);
+}
+
+/** The day the stories' made-up usage ends on, fixed so every story draws the same. */
+export const STORY_USAGE_DAY = Date.parse('2026-11-14T17:00:00Z');
+
+/**
+ * Feed a story's office what the marketing site's feeds it: with no server
+ * to read usage from, the board on the wall and the ledger it opens both show
+ * the made-up usage (`mockUsage.ts`). Without it the board draws its authored
+ * sample while the ledger waits on a report that never comes. Call once the
+ * renderer is mounted, since the ledger is made at mount.
+ */
+export function showMockUsage(renderer: CartoonRenderer): void {
+  renderer.setUsage(mockUsageReport(STORY_USAGE_DAY), { demo: true });
 }
 
 /** Crisp at any zoom and free of per-platform emoji rendering. */
@@ -401,6 +416,7 @@ export function mountStory(options: StoryOptions): HTMLElement {
       renderer.destroy();
       return;
     }
+    showMockUsage(renderer);
     if (isSnapshotCapture()) {
       renderFrozen();
       return;
