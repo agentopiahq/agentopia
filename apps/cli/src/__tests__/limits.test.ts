@@ -100,6 +100,30 @@ describe('OfficeLimits', () => {
     expect(stored.history.latest?.readAt).toBe(now);
   });
 
+  it('keeps every period, however old', async () => {
+    const now = RESET - 2 * 86_400_000;
+    const old = RESET - 104 * WEEK_MS;
+    const reader = new ListReader(
+      [reading(now, 30)],
+      [
+        {
+          ...reading(old - 3_600_000, 55),
+          windows: [{ ...reading(0, 55).windows[0], resetsAt: old }],
+        },
+      ]
+    );
+    const limits = new OfficeLimits([{ reader, label: 'Claude Code' }], {
+      now: () => now,
+      tick: false,
+    });
+    await limits.refresh();
+    const stored = await loadLimits('claude', 'acct1');
+    expect(stored.history.periods.map((p) => [p.resetsAt, p.used])).toEqual([
+      [old, 55],
+      [RESET, 30],
+    ]);
+  });
+
   it('asks at most once a minute on refresh', async () => {
     let now = RESET - 86_400_000;
     const reader = new ListReader([reading(now, 10)]);
