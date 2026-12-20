@@ -1,4 +1,10 @@
-import { LimitsHistory, PlanLimits, recordLimits, trimLimitsHistory } from '@agentopia/core';
+import {
+  LimitsHistory,
+  LimitsReport,
+  PlanLimits,
+  recordLimits,
+  trimLimitsHistory,
+} from '@agentopia/core';
 
 import { LimitsReader } from './reader';
 import { StoredLimits, loadLimits, saveLimits, storedAccounts } from './store';
@@ -23,24 +29,6 @@ export const MIN_READ_GAP_MS = 60_000;
 const TICK_MS = 60_000;
 /** History kept: a little over the chart's year. */
 const KEEP_MS = 400 * 24 * 3_600_000;
-
-export interface HarnessLimits {
-  harness: string;
-  label: string;
-  /** The account's windows; `latest` is the current period. Null before anything was read. */
-  history: LimitsHistory | null;
-  /** Whether an ask is under way. */
-  reading: boolean;
-  /** When it was last asked, whatever the answer. */
-  checkedAt: number | null;
-  /** Why the last ask gave nothing: the agent is missing or said nothing. */
-  problem?: 'unavailable';
-}
-
-export interface LimitsReport {
-  generatedAt: number;
-  harnesses: HarnessLimits[];
-}
 
 export interface LimitsSource {
   /** Start asking (once now, then while each harness is in use); again does nothing. */

@@ -14,6 +14,7 @@ import { loadDismissed, rememberDismissed } from './dismissed';
 import { connectFeed } from './feed';
 import { SESSION_VIEWS } from './flags';
 import { localStore } from './interact';
+import { pollLimits, refreshLimits } from './limits';
 import { CartoonRenderer } from './renderer';
 import { ReplayController } from './replay';
 import { mountScrubber } from './scrubber';
@@ -63,6 +64,14 @@ async function boot(): Promise<void> {
     (report) => renderer.setUsage(report),
     () => renderer.setUsage('none')
   );
+
+  // The projection screen: each agent's plan usage, asked of the agents by the server.
+  renderer.setLimits('reading');
+  pollLimits(
+    (report) => renderer.setLimits(report),
+    () => renderer.setLimits('none')
+  );
+  renderer.onRefreshLimits = (harness) => refreshLimits(harness);
 
   // The session board: every recorded session by stage, reading until the first report.
   renderer.setSessionBoard('reading');

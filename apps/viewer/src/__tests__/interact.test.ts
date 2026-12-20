@@ -1,5 +1,6 @@
 import {
   INTERACTIONS,
+  Interaction,
   PieceStore,
   StateStorage,
   annotationOf,
@@ -34,14 +35,14 @@ const memory = (): StateStorage & { data: Map<string, string> } => {
 };
 
 describe('interactions', () => {
-  it.each<[string, string, 'toggle' | 'menu' | 'board']>([
+  it.each<[string, string, Interaction['kind']]>([
     ['the front door', 'door', 'toggle'],
     ['a meeting room door', 'glassDoorLeft', 'toggle'],
     ['a phone booth', 'booth', 'toggle'],
     ['the fridge', 'drinksFridge', 'toggle'],
     ['a filing cabinet', 'cabinet', 'menu'],
     ['a blind', 'windowBlind2', 'menu'],
-    ['the projection screen', 'projectionScreen', 'menu'],
+    ['the projection screen', 'projectionScreen', 'limits'],
     ['the session board', 'mobileBoard', 'board'],
   ])('makes %s clickable', (_name, name, kind) => {
     expect(interactionOf(first(name))?.kind).toBe(kind);

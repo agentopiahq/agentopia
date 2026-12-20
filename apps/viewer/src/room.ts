@@ -276,8 +276,8 @@ const SUPPORT: RoomPiece[] = [
 ];
 
 /**
- * The lounge, on the right of the door, set out for the company all-hands:
- * a white pull-up screen at its back, two big sofas in rows facing it, an
+ * The lounge, on the right of the door: a pull-up screen at its back showing
+ * the agents' plan usage, two big sofas in rows facing it, an
  * armchair at the side, and the bean bag corner by the door.
  */
 export const LOUNGE_RUG = { x: 16.2, y: 19.8, r: 0.95 } as const;
@@ -515,7 +515,7 @@ const LABELS: MarginLabel[] = [
   },
   {
     title: 'LOUNGE',
-    note: 'sofas facing a screen, for all-hands',
+    note: 'sofas facing the plan usage screen',
     at: [1330, 885],
     align: 'right',
     to: [18.6, 19.6, 0.5],

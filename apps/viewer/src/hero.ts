@@ -10,6 +10,7 @@ import {
 import { mountCredits } from './credits/credits';
 import { HERO_EPOCH, HERO_TALK, HeroScript } from './heroScript';
 import { mockContextGlance, mockContextReport } from './mockContext';
+import { mockLimitsReport } from './mockLimits';
 import { mockSessionBoard } from './mockSessions';
 import { mockUsageReport } from './mockUsage';
 import { CartoonRenderer, type TitleLink } from './renderer';
@@ -119,6 +120,8 @@ export function mountHero(host: HTMLElement, options: HeroOptions = {}): () => v
     host.querySelector('canvas')?.style.setProperty('touch-action', 'none');
     // No server to read usage from: the board and its ledger show a made-up few months, ending today.
     renderer.setUsage(mockUsageReport(systemClock.now()), { demo: true });
+    // And no agents to ask: the screen shows a made-up year of plan usage.
+    renderer.setLimits(mockLimitsReport(systemClock.now()));
     // Nor any transcripts: a desk's monitor opens a made-up breakdown of its context.
     renderer.contextSource = (bus) => Promise.resolve(mockContextReport(bus, systemClock.now()));
     renderer.contextDemo = true;

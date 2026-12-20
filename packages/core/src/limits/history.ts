@@ -241,3 +241,25 @@ export function limitPace(
   }
   return { elapsed, projected: window.usedPercent / elapsed };
 }
+
+/** One agent's limits, as the office server reports them (`/api/limits`). */
+export interface HarnessLimits {
+  harness: string;
+  /** The agent's name: `Claude Code`, `Codex`. */
+  label: string;
+  /** The account's windows; `history.latest` is the current period. Null before anything was read. */
+  history: LimitsHistory | null;
+  /** Whether the agent is being asked now. */
+  reading: boolean;
+  /** When the agent was last asked, whatever it said; null before the first ask. */
+  checkedAt: number | null;
+  /** Why the last ask gave nothing: the agent is not installed, signed out, or said nothing. */
+  problem?: 'unavailable';
+}
+
+export interface LimitsReport {
+  generatedAt: number;
+  harnesses: HarnessLimits[];
+  /** Made up, for the marketing site's office. */
+  demo?: boolean;
+}

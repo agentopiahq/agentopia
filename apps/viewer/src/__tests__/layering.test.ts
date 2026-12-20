@@ -180,7 +180,7 @@ describe.each([
 /**
  * Every side of every object, all along it: an avatar standing just off its
  * near sides is drawn over it, and one just off its far sides is drawn under
- * it wherever the two overlap. The all-hands screen and the session board are
+ * it wherever the two overlap. The projection screen and the session board are
  * the wide, thin pieces a plain sort used to get wrong.
  */
 describe('layering round every object, from the home view', () => {
@@ -231,7 +231,7 @@ describe('layering round every object, from the home view', () => {
     expect(wrong).toEqual([]);
   });
 
-  it('draws an avatar anywhere in front of the all-hands screen over it', () => {
+  it('draws an avatar anywhere in front of the projection screen over it', () => {
     const i = pieces.findIndex((p) => p.name === 'projectionScreen');
     const [[x0], [x1, y1]] = pieces[i].box;
     for (let x = x0; x <= x1; x += 0.1) {
@@ -272,7 +272,7 @@ describe('layering with a crowd', () => {
 });
 
 describe('layering with more than one avatar', () => {
-  // T's case: one avatar in front of the all-hands screen, another behind it
+  // T's case: one avatar in front of the projection screen, another behind it
   // and a step along. The two are apart diagonally, which says nothing about
   // which of them hides the other; ordering them by whichever axis came first
   // closed a loop through the screen, and the sort broke it by drawing the

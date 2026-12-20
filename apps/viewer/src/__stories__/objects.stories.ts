@@ -6,8 +6,35 @@ import { FONT, Facing, Iso } from '../kit/iso';
 import { SHEET } from '../kit/palette';
 import { OBJECTS, ObjectName, OfficeObject } from '../objects';
 import { drawObject, makeCanvas, measure } from '../objects/bake';
+import { SAMPLE_SCREEN } from '../objects/limitsSlide';
 import { PieceState } from '../objects/types';
 import { activeTheme } from '../theme';
+
+/** The projection screen on Codex's tab: a plan with a five-hour session as well as a week. */
+const CODEX_SCREEN = {
+  ...SAMPLE_SCREEN,
+  tab: 'codex',
+  label: 'Codex',
+  plan: 'Plus plan',
+  windows: [
+    {
+      id: 'codex:300',
+      kind: 'session',
+      title: '5-hour session',
+      used: 86,
+      resets: 'resets 11:58 PM',
+      elapsed: 0.55,
+    },
+    {
+      id: 'codex:10080',
+      kind: 'all',
+      title: 'Week limit',
+      used: 41,
+      resets: 'resets Wed 1:00 AM',
+      elapsed: 0.62,
+    },
+  ],
+} satisfies typeof SAMPLE_SCREEN;
 
 /**
  * The object sheet: every piece of office furniture on its own plate, drawn
@@ -158,7 +185,8 @@ const STATES: Array<[ObjectName, PieceState, string]> = [
   ['windowBlind', { down: 0.5 }, 'blind half down'],
   ['windowBlind', { down: 1 }, 'blind down'],
   ['screen', { on: false }, 'off'],
-  ['projectionScreen', { up: 1, slides: true }, 'showing slides'],
+  ['projectionScreen', { limits: 'reading' }, 'asking the agents'],
+  ['projectionScreen', { limits: CODEX_SCREEN }, 'Codex, a session and a week'],
   ['projectionScreen', { up: 0 }, 'rolled away'],
   ['clock', { minutes: 15 * 60 + 42 }, 'at 3:42'],
   ['door', { open: 1, theme: 'christmas' }, 'at Christmas, with its wreath'],

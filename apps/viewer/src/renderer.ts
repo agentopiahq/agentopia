@@ -6,6 +6,7 @@ import {
   DEFAULT_BUS,
   DESKS,
   DeskView,
+  LimitsReport,
   OfficeFrame,
   PetView,
   SessionBoardReport,
@@ -68,6 +69,8 @@ import { fontsReady } from './kit/fonts';
 import { Box3, FONT, Iso, V3, drawOrder, hull, viewToward } from './kit/iso';
 import { ACCENT, MAT, SHEET, hexNum, mix } from './kit/palette';
 import { glowOf } from './lights';
+import { LimitsScreenState, limitsScreenOf } from './limits';
+import { LimitsPanel } from './limitsPanel';
 import { CLUTTER_TONES, TerminalRect, clutterFor, terminalRect } from './monitorClutter';
 import { MONITOR_SCREEN, OBJECTS, chairPose } from './objects';
 import { drawObject, measure, partsFor, worldBox } from './objects/bake';
@@ -1079,6 +1082,12 @@ export class CartoonRenderer {
   private hint: Hint | null = null;
   private editor: BoardEditor | null = null;
   private usagePanel: UsagePanel | null = null;
+  private limitsPanel: LimitsPanel | null = null;
+  /** What the projection screen shows; unset, its authored sample (the stories). */
+  private limits: LimitsScreenState | undefined = undefined;
+  private limitsReport: LimitsReport | null = null;
+  /** The agent whose plan usage the screen shows, as picked in the panel; null, the first. */
+  private limitsTab: string | null = null;
   private contextPanel: ContextPanel | null = null;
   /** How full each desk's context is, by bus, from the server. */
   private contextGlances = new Map<string, number>();
@@ -1142,6 +1151,12 @@ export class CartoonRenderer {
    * pets are only clickable where the page sets this.
    */
   onPatPet: ((id: string) => void) | null = null;
+  /**
+   * Asks the agents for their plan usage now, for the refresh button on the
+   * projection screen's panel; resolves to the new report. Unset, refresh
+   * does nothing (the marketing site's made-up usage).
+   */
+  onRefreshLimits: ((harness: string) => Promise<LimitsReport | null>) | null = null;
   /** Called when "every session" is tapped, from one session's view. */
   onOpenFloor: (() => void) | null = null;
   private back = new Text({ text: '‹ every session', style: hand(18, LEAD, '700') });
@@ -1271,6 +1286,18 @@ export class CartoonRenderer {
       },
     });
     this.usagePanel = new UsagePanel(host, { onClose: () => undefined });
+    this.limitsPanel = new LimitsPanel(host, {
+      onTab: (harness) => {
+        this.limitsTab = harness;
+        this.showLimits();
+      },
+      onRefresh: async (harness) => {
+        const report = await this.onRefreshLimits?.(harness);
+        if (report) {
+          this.setLimits(report);
+        }
+      },
+    });
     this.contextPanel = new ContextPanel(host, {
       onReplay: (bus) => this.onOpenSession?.(bus),
       canReplay: () => this.onOpenSession !== null,
@@ -1691,6 +1718,9 @@ export class CartoonRenderer {
     }
     if (piece.name.startsWith('window')) {
       return { ...state, sky: this.sky };
+    }
+    if (piece.name === 'projectionScreen' && this.limits !== undefined) {
+      return { ...state, limits: this.limits };
     }
     if (piece.name === 'usageBoard' && this.usage !== undefined) {
       const progress = this.usageProgress;
@@ -2835,7 +2865,12 @@ export class CartoonRenderer {
    * session board opens up close; the floor closes whatever is open.
    */
   private tap(e: PointerEvent): void {
-    if (this.editor?.isOpen || this.usagePanel?.isOpen || this.contextPanel?.isOpen) {
+    if (
+      this.editor?.isOpen ||
+      this.usagePanel?.isOpen ||
+      this.limitsPanel?.isOpen ||
+      this.contextPanel?.isOpen
+    ) {
       return;
     }
     const { x, y } = this.sheetAt(e);
@@ -2875,6 +2910,10 @@ export class CartoonRenderer {
       this.closePopover();
       this.hint?.hide();
       this.usagePanel?.open();
+    } else if (interaction?.kind === 'limits') {
+      this.closePopover();
+      this.hint?.hide();
+      this.limitsPanel?.open(this.limitsTab);
     } else if (interaction?.kind !== 'board') {
       // A part that does several things: its label on a card beside it,
       // and its controls under it. One with nothing to do is scenery, and a
@@ -3074,6 +3113,40 @@ export class CartoonRenderer {
     this.usagePanel?.update(report, options);
     for (const baked of this.mounted) {
       if (baked.piece.name === 'usageBoard') {
+        this.dirty.add(baked.key);
+      }
+    }
+  }
+
+  /**
+   * Each agent's plan usage, from the server (`/api/limits`): the projection
+   * screen shows the agent picked in its panel, and the panel all of them.
+   * `reading` until the first report lands, `none` where the page has none.
+   */
+  setLimits(report: LimitsReport | 'reading' | 'none'): void {
+    this.limitsReport = typeof report === 'object' ? report : null;
+    this.limitsPanel?.update(report);
+    if (typeof report !== 'object') {
+      this.limits = report;
+      this.markScreens();
+      return;
+    }
+    this.showLimits();
+  }
+
+  /** Put the picked agent's plan usage on the screen. */
+  private showLimits(): void {
+    const report = this.limitsReport;
+    if (!report) {
+      return;
+    }
+    this.limits = limitsScreenOf(report, this.limitsTab, report.generatedAt);
+    this.markScreens();
+  }
+
+  private markScreens(): void {
+    for (const baked of this.standing) {
+      if (baked.piece.name === 'projectionScreen') {
         this.dirty.add(baked.key);
       }
     }
