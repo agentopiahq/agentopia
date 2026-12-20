@@ -196,7 +196,17 @@ by degrading rather than throwing, because hooks can be missed.
   the session view the name used to open, but only while `SESSION_VIEWS`
   (`apps/viewer/src/flags.ts`) is on. It is off for now, and the CLI's `tail`, `sessions` and
   `watch <session>` are hidden from its help to match; all of it still works.
-- **`worker` is the load-bearing field**
+- **Plan limits come from asking the agents.** No file records how much of a plan's weekly
+  (or 5-hour, or 30-day) allowance is left, so `/api/limits` asks: Claude Code by its
+  `get_usage` control request (`claude -p /usage` text if that fails), Codex by its app
+  server's `account/rateLimits/read` (rollouts as the fallback and the backfill). The pure
+  half is `packages/core/src/limits/` (readings to `PlanLimits`, history by window); the
+  CLI's `OfficeLimits` (`apps/cli/src/limits/`, a `LimitsReader` returned by the harness's
+  `limits()`) reads every 10 minutes while hook events arrive and stops 30 minutes after the
+  last, and keeps each account's windows in `~/.agentopia/cache/limits/<harness>-<account>.json`.
+  Every window is labelled by its own length, never assumed weekly, and an account's week
+  starts when its plan says. The projection screen shows it (`objects/limitsSlide.ts`),
+  and a click opens `limitsPanel.ts`; the hero shows `mockLimitsReport`.
 - **`worker` is the load-bearing field** on `AgentopiaEvent`. It is what assigns a beat to a
   desk. Claude Code supplies `agent_id` on every hook fired inside a subagent, which is what
   makes per-desk attribution possible at all. Verified against a real session: a subagent's
@@ -248,7 +258,10 @@ though its buses are still drawn. For `<id>`:
 8. Optional, for the desks' context: **`packages/core/src/context/adapters/<id>.ts`** (listed
    in `CONTEXT_ADAPTERS`) and **`apps/cli/src/context/<id>.ts`** (a `JsonlContextReader`),
    returned by the entry's `context()`.
-9. Stories under `apps/viewer/src/__stories__/<id>/` if its staging differs, and a recorded
+9. Optional, for the plan usage screen: **`packages/core/src/limits/<id>.ts`** (readings to
+   `PlanLimits`) and **`apps/cli/src/limits/<id>.ts`** (a `LimitsReader`), returned by the
+   entry's `limits()`.
+10. Stories under `apps/viewer/src/__stories__/<id>/` if its staging differs, and a recorded
    bus fixture in `packages/core/fixtures/`.
 
 `harnessParts.test.ts` (CLI) and `skins.test.ts` (viewer) fail by name for any harness
