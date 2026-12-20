@@ -97,8 +97,8 @@ describe('limitsScreenOf', () => {
 
   it.each([
     ['gave nothing', false, NOW, 'Codex did not say', false],
-    ['is being asked', true, NOW, 'asking Codex…', true],
-    ['is not asked yet', false, null, 'asking Codex…', true],
+    ['is being asked', true, NOW, "reading Codex's usage…", true],
+    ['is not asked yet', false, null, "reading Codex's usage…", true],
   ])(
     'says when an agent %s, and counts while it is asked',
     (_, reading, checkedAt, empty, counts) => {

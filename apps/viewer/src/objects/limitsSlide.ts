@@ -158,7 +158,7 @@ export function limitsSlide(
       const mid = (z0 + z1) / 2;
       if (state === 'reading') {
         // Counting by hand, stroke by stroke, until the first report lands.
-        marker(k, [0, mid + 0.22], yy, 'asking your agents…', 0.12, SHEET.lead, 'center');
+        marker(k, [0, mid + 0.22], yy, 'reading plan usage…', 0.12, SHEET.lead, 'center');
         counting(mid - 0.34, 0.4);
       } else {
         marker(k, [0, mid], yy, 'no plan usage here', 0.12, SHEET.lead, 'center');

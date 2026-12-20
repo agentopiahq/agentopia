@@ -185,7 +185,7 @@ const STATES: Array<[ObjectName, PieceState, string]> = [
   ['windowBlind', { down: 0.5 }, 'blind half down'],
   ['windowBlind', { down: 1 }, 'blind down'],
   ['screen', { on: false }, 'off'],
-  ['projectionScreen', { limits: 'reading' }, 'asking the agents'],
+  ['projectionScreen', { limits: 'reading' }, 'reading plan usage'],
   ['projectionScreen', { limits: CODEX_SCREEN }, 'Codex, a session and a week'],
   ['projectionScreen', { up: 0 }, 'rolled away'],
   ['clock', { minutes: 15 * 60 + 42 }, 'at 3:42'],

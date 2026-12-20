@@ -154,7 +154,7 @@ export class LimitsPanel {
     const controls = document.createElement('div');
     css(controls, 'display:flex;flex-wrap:wrap;gap:6px;align-items:center;');
     css(this.agentTabs, 'display:flex;flex-wrap:wrap;gap:6px;');
-    this.refreshButton = button('↻ refresh', 'Ask the agent for its usage now', () => {
+    this.refreshButton = button('↻ refresh', 'Read the agent’s plan usage again now', () => {
       void this.refresh();
     });
     controls.append(
@@ -272,7 +272,10 @@ export class LimitsPanel {
     if (!report || !h) {
       this.subtitle.textContent = "how much of each window your agents' plans allow is used";
       if (this.status === 'reading') {
-        const doodle = loadingDoodle('Asking your agents for their plan usage…', MAT.cobalt.d);
+        const doodle = loadingDoodle(
+          "Reading your agents' plan usage… it takes a few seconds.",
+          MAT.cobalt.d
+        );
         doodle.style.margin = '36px 0';
         this.body.replaceChildren(doodle);
       } else {
@@ -291,7 +294,10 @@ export class LimitsPanel {
     const parts: HTMLElement[] = [];
     const asking = h.reading || h.checkedAt === null || this.refreshing;
     if (windows.length === 0 && asking) {
-      const doodle = loadingDoodle(`Asking ${h.label} for its plan usage…`, MAT.cobalt.d);
+      const doodle = loadingDoodle(
+        `Reading ${h.label}'s plan usage… it takes a few seconds.`,
+        MAT.cobalt.d
+      );
       doodle.style.margin = '18px 0 28px';
       parts.push(doodle);
     } else if (windows.length === 0) {
@@ -320,7 +326,7 @@ export class LimitsPanel {
     );
     const words = document.createElement('div');
     css(words, `font:400 18px/1.4 ${HAND};color:${SHEET.ink};`);
-    words.textContent = `Asking ${label} for the latest: these are from its last reading.`;
+    words.textContent = `Reading ${label}'s plan usage again: these figures are from the last read.`;
     box.append(loadingDoodle('', MAT.cobalt.d, 30), words);
     return box;
   }

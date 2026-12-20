@@ -190,7 +190,7 @@ export function limitsScreenOf(
     windows.length > 0
       ? undefined
       : h.reading || h.checkedAt === null
-        ? `asking ${h.label}…`
+        ? `reading ${h.label}'s usage…`
         : `${h.label} did not say`;
   return {
     tab,
