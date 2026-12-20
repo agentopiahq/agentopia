@@ -4,7 +4,9 @@ import {
   CHART_COLUMN,
   DEFAULT_BOARD,
   ago,
+  boardTitle,
   chartPoints,
+  isoWeek,
   normalizeBoard,
   normalizeSessionBoard,
   sampleSessionBoard,
@@ -48,6 +50,41 @@ describe('board', () => {
     const crowded = { ...sessions, stages: { ...sessions.stages, idle: sessions.stages.ended } };
     expect(shownNotes(DEFAULT_BOARD, crowded, CHART_COLUMN)).toBe(4);
     expect(shownNotes({ ...DEFAULT_BOARD, chart: false }, crowded, CHART_COLUMN)).toBe(6);
+  });
+});
+
+describe('the sprint', () => {
+  // Local dates, so the weeks hold in any time zone.
+  it.each<[string, [number, number, number], number]>([
+    ['a Saturday in December', [2026, 11, 19], 51],
+    ['the Monday after it', [2026, 11, 21], 52],
+    ['the last Monday of a 53-week year', [2026, 11, 28], 53],
+    ['New Year’s Day, still in the old year’s week', [2027, 0, 1], 53],
+    ['the first Monday of the year', [2027, 0, 4], 1],
+    ['a December Monday, already in the next year’s week', [2024, 11, 30], 1],
+    ['a January Thursday', [2026, 0, 1], 1],
+    ['a Sunday ending week 53', [2021, 0, 3], 53],
+  ])('puts %s in its ISO week', (_name, [year, month, day], week) => {
+    expect(isoWeek(new Date(year, month, day, 12).getTime())).toBe(week);
+    expect(isoWeek(new Date(year, month, day, 0, 0, 1).getTime())).toBe(week);
+    expect(isoWeek(new Date(year, month, day, 23, 59, 59).getTime())).toBe(week);
+  });
+
+  it.each<[string, string]>([
+    ['Sprint', 'Sprint 51'],
+    ['Sprint 14', 'Sprint 51'],
+    ['SPRINT 9', 'SPRINT 51'],
+    ['sprint #3', 'sprint #51'],
+    ['Sprint ', 'Sprint 51'],
+    ['Sessions', 'Sessions'],
+    ['Sprint planning', 'Sprint planning'],
+    ['', ''],
+  ])('letters the title %j as %j in week 51', (title, shown) => {
+    expect(boardTitle(title, 51)).toBe(shown);
+  });
+
+  it('starts the office on this week’s sprint', () => {
+    expect(boardTitle(DEFAULT_BOARD.title, isoWeek(NOW))).toBe(`Sprint ${isoWeek(NOW)}`);
   });
 });
 

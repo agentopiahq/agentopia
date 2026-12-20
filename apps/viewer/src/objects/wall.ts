@@ -7,7 +7,9 @@ import {
   INK_H,
   INK_W,
   STAGE_COLOURS,
+  boardTitle,
   chartPoints,
+  isoWeek,
   normalizeBoard,
   noteText,
   sampleSessionBoard,
@@ -176,6 +178,8 @@ export const whiteboard: OfficeObject = {
     const sessions =
       (state?.sessions as SessionBoardReport | undefined) ?? sampleSessionBoard(SAMPLE_AT);
     const ink = state?.inkImage as CanvasImageSource | undefined;
+    // This week's sprint: the week the office is in, or the sessions' week when not told.
+    const week = typeof state?.week === 'number' ? state.week : isoWeek(sessions.at);
     const x0 = -1.75;
     const x1 = 1.75;
     const z0 = 0.95;
@@ -195,7 +199,7 @@ export const whiteboard: OfficeObject = {
           const yy = y + 0.001;
           const blue = '#2f5fb0';
           // The title, and four columns ruled in marker.
-          marker(k, [x0 + 0.18, z1 - 0.22], yy, content.title, 0.16, blue);
+          marker(k, [x0 + 0.18, z1 - 0.22], yy, boardTitle(content.title, week), 0.16, blue);
           marker(k, [x1 - 0.18, z1 - 0.22], yy, content.tag, 0.11, MAT.tomato.d, 'right');
           const colW = (x1 - x0 - 0.24) / COLUMN_HEADS.length;
           const top = z1 - 0.42;
