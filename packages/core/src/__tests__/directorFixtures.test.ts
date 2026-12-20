@@ -2,7 +2,9 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { normalizeClaudeCode } from '../adapters/claude';
+import { MIN_WORK_MS } from '../choreography';
 import { manualClock, seededRng } from '../clock';
+import { CYCLE_MS } from '../cycles';
 import { Director } from '../director';
 import { LEAD_WORKER } from '../events';
 import { HUMAN_HOME, askSpotFor } from '../human';
@@ -130,6 +132,37 @@ describe('fixtures through the director', () => {
 
     expect(sawHelper).toBe(true);
     expect(last.actors.map((a) => a.worker)).toEqual([LEAD_WORKER]);
+  });
+
+  it('08-interrupted-and-denied: the lead stops typing a call that never reports back', () => {
+    const events = loadEvents('08-interrupted-and-denied.jsonl');
+    const times = (kind: string) =>
+      events.filter(({ event }) => event.kind === kind).map(({ event }) => event.ts);
+    const stops = times('turn.stop');
+    const [denied] = times('approval.denied');
+    const [, nextPrompt] = times('turn.user');
+    // Once the beat has had its dwell minimum and finished its loop, the lead
+    // types no more: not after the interrupt, and not after the denial.
+    const settle = MIN_WORK_MS + CYCLE_MS.typing + 600;
+    const typing: number[] = [];
+    let sawTyping = false;
+    const last = replay('08-interrupted-and-denied.jsonl', (frame) => {
+      const lead = frame.actors.find((a) => a.worker === LEAD_WORKER);
+      if (lead?.state !== 'working') {
+        return;
+      }
+      sawTyping = true;
+      const quiet =
+        (frame.at > stops[0] + settle && frame.at < nextPrompt) || frame.at > denied + settle;
+      if (quiet) {
+        typing.push(frame.at);
+      }
+    });
+
+    expect(sawTyping).toBe(true);
+    expect(typing).toEqual([]);
+    expect(last.actors.find((a) => a.worker === LEAD_WORKER)?.state).toBe('waiting');
+    expect(last.desks[0].phase).toBe('waiting_on_user');
   });
 
   it('03-parallel-reads: the whole batch is one stretch at the desk', () => {

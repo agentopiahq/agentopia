@@ -23,7 +23,7 @@ describe('fixtures stay valid', () => {
   const names = readdirSync(FIXTURES).filter((name) => name.endsWith('.jsonl'));
 
   it('covers every fixture in this directory', () => {
-    expect(names).toHaveLength(7);
+    expect(names).toHaveLength(8);
   });
 
   it.each(names.map((name) => [name]))('%s parses fully and starts with a header', (name) => {
@@ -160,5 +160,19 @@ describe('05-approval-and-failure', () => {
     expect(state.counters.approvals).toBe(1);
     expect(state.counters.failures).toBe(1);
     expect(state.workers[LEAD_WORKER].failures).toBe(1);
+  });
+});
+
+describe('08-interrupted-and-denied', () => {
+  it('leaves nothing running once each turn is over', () => {
+    const { events, state } = replay('08-interrupted-and-denied.jsonl');
+    const kinds = events.map(({ event }) => event.kind);
+
+    // Neither Bash call ever reports back: one was interrupted, one denied.
+    expect(kinds.filter((kind) => kind === 'tool.end')).toEqual([]);
+    expect(kinds).toContain('approval.denied');
+    expect(inFlight(state.workers[LEAD_WORKER])).toEqual([]);
+    expect(state.counters.turns).toBe(2);
+    expect(state.phase).toBe('waiting_on_user');
   });
 });

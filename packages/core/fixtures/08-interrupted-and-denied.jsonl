@@ -1,0 +1,9 @@
+{"ts":1797300000000,"ev":"agentopia.session","harness":"claude","cwd":"/Users/me/git/demo","argv":[],"version":"0.8.0"}
+{"ts":1797300000400,"rid":"aa11bb07","ev":"SessionStart","h":"claude","sid":"77777777-1111-2222-3333-444455556666","src":"startup"}
+{"ts":1797300001000,"rid":"bb22cc07","ev":"UserPromptSubmit","h":"claude","sid":"77777777-1111-2222-3333-444455556666","pid":"c0ffee07-1111-2222-3333-444455556666","mode":"auto","msg":"Run the test suite"}
+{"ts":1797300004000,"rid":"cc33dd07","ev":"PreToolUse","h":"claude","sid":"77777777-1111-2222-3333-444455556666","pid":"c0ffee07-1111-2222-3333-444455556666","mode":"auto","tool":"Bash","tuid":"toolu_07A","detail":"yarn test"}
+{"ts":1797300006400,"rid":"dd44ee07","ev":"Stop","h":"claude","sid":"77777777-1111-2222-3333-444455556666","pid":"c0ffee07-1111-2222-3333-444455556666","mode":"auto","msg":""}
+{"ts":1797300014000,"rid":"ee55ff07","ev":"UserPromptSubmit","h":"claude","sid":"77777777-1111-2222-3333-444455556666","pid":"c0ffee07-2222-3333-4444-555566667777","mode":"auto","msg":"Never mind, clear out the dist folder instead"}
+{"ts":1797300016500,"rid":"ff66aa07","ev":"PreToolUse","h":"claude","sid":"77777777-1111-2222-3333-444455556666","pid":"c0ffee07-2222-3333-4444-555566667777","mode":"auto","tool":"Bash","tuid":"toolu_07B","detail":"rm -rf dist"}
+{"ts":1797300017200,"rid":"gg77bb07","ev":"PermissionDenied","h":"claude","sid":"77777777-1111-2222-3333-444455556666","pid":"c0ffee07-2222-3333-4444-555566667777","mode":"auto","tool":"Bash","tuid":"toolu_07B","detail":"rm -rf dist"}
+{"ts":1797300024800,"rid":"hh88cc07","ev":"Stop","h":"claude","sid":"77777777-1111-2222-3333-444455556666","pid":"c0ffee07-2222-3333-4444-555566667777","mode":"auto","msg":"I wasn't allowed to delete dist from here. Run rm -rf dist yourself and it's gone."}

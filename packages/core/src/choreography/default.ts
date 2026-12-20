@@ -458,8 +458,19 @@ export const defaultChoreography: ChoreographyRegistry = {
     ],
   },
 
-  // You said no: the human shakes their head, or says so.
-  'approval.denied': { scope: 'lead', ensure: false, release: ({ event }) => answeredNo(event) },
+  // You said no: the human shakes their head, or says so. The call never
+  // runs, so whoever was typing it stops.
+  'approval.denied': {
+    scope: 'lead',
+    ensure: false,
+    release: ({ event }): SegmentRelease[] => {
+      const tool = event.tool;
+      return [
+        answeredNo(event),
+        ...(tool ? [{ slot: tool.id ?? tool.name, on: 'worker' as const, ifOpen: true }] : []),
+      ];
+    },
+  },
 
   // Everyone in the session files their papers away in the cabinets.
   'context.compact': {

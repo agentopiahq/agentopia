@@ -253,6 +253,18 @@ function pending(worker: WorkerAgent): Beat[] {
   return worker.current ? [worker.current, ...worker.queue] : worker.queue;
 }
 
+/**
+ * Close every call a worker still has open, as if each had reported back: a
+ * call interrupted, denied without a word, or cut off by the session ending
+ * never will. Nothing is cut: each beat still plays its dwell minimum and
+ * finishes the loop it is in, then the worker moves on.
+ */
+function closeBeats(worker: WorkerAgent): void {
+  for (const beat of pending(worker)) {
+    beat.openSlots.clear();
+  }
+}
+
 /** How fast a worker's animation plays: faster the more beats wait behind it. */
 function tempoFor(worker: WorkerAgent): number {
   return Math.min(TEMPO_MAX, 1 + TEMPO_PER_BEAT * worker.queue.length);
@@ -808,9 +820,21 @@ export class Director {
     }
 
     const choreography = this.registryFor(run)[event.kind];
-    if (!choreography) {
-      return;
+    if (choreography) {
+      this.stage(run, choreography, event);
     }
+    // Turn over: what the worker still has running never reports back. Closed
+    // after staging, so an ask still held open is answered first.
+    if (event.kind === 'turn.stop') {
+      const worker = run.workers.get(event.worker);
+      if (worker) {
+        closeBeats(worker);
+      }
+    }
+  }
+
+  /** Stage one event, per its choreography, on everyone it addresses. */
+  private stage(run: SessionRun, choreography: EventChoreography, event: AgentopiaEvent): void {
     // A goodbye is said once: a helper already on its way out (its hand-back
     // and its stop both say it is done) has nothing more to stage.
     if (choreography.departs && run.workers.get(event.worker)?.departing) {
@@ -1254,9 +1278,7 @@ export class Director {
     run.closing = true;
     for (const worker of run.workers.values()) {
       // A tool that never reported back ends with the session.
-      for (const beat of pending(worker)) {
-        beat.openSlots.clear();
-      }
+      closeBeats(worker);
     }
   }
 

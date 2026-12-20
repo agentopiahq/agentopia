@@ -40,7 +40,7 @@ agentopia tail --bus packages/core/fixtures/02-subagent.jsonl
 The minimal shape: startup, one user turn, one tool call, stop. `tuid` (`toolu_01A`) links
 the `PreToolUse` to its `PostToolUse`; `pid` groups everything belonging to the one prompt.
 Between `Stop` and the next `UserPromptSubmit` is where the office shows "waiting on you" —
-there is no explicit event for it, the gap *is* the state.
+there is no explicit event for it, the gap _is_ the state.
 
 ## 02 — subagent delegation
 
@@ -56,7 +56,7 @@ it:
 4. `SubagentStop` (the worker leaves) and only then the lead's `PostToolUse(Agent)` —
    the delegation returns.
 
-Note the interleaving: subagent records sit *between* the lead's start and end. One bus,
+Note the interleaving: subagent records sit _between_ the lead's start and end. One bus,
 one timeline, workers distinguished by field.
 
 ## 03 — parallel tool calls
@@ -80,7 +80,7 @@ reusing one harness session across two wrapper runs, hence two bus files) is why
 can substitute for the other.
 
 Note for the renderer: the reducer resets the office on `session.start`, so a clear carts
-the accumulated set dressing away. Deliberate — a clear *is* a fresh start.
+the accumulated set dressing away. Deliberate — a clear _is_ a fresh start.
 
 ## 05 — approval and failure
 
@@ -115,6 +115,20 @@ plugin's emitter, so every line carries `h: "codex"` and goes through `normalize
   `PostToolUse`, and the helper's own `wc -l` carries its `aid`.
 - Codex has no failure event and no `Notification`: a failed command is a `PostToolUse` whose
   output starts `Exit code: N`, which the emitter records as `ok: false`.
+
+## 08 — an interrupted call and a denied one
+
+Two turns whose `Bash` calls never report back, distilled from real 2026-12 sessions (in
+the last 300 recorded, about one lead call in every sixteen turns was still open at `Stop`):
+
+- `yarn test` is interrupted: its `PreToolUse` has no `PostToolUse` or `PostToolUseFailure`,
+  and the next thing is the `Stop`. A call still open when its turn ends never reports back,
+  so the turn's end closes it: the lead's typing plays out its loop and stops.
+- `rm -rf dist` is denied by the permission classifier (`PermissionDenied`, carrying the
+  call's `tuid`): the call never runs, so the denial closes it, while the turn goes on.
+
+A helper's calls are left open when its lead's turn ends: one sent off in the background
+works on after it, and reports back as usual.
 
 ## Prompt cases
 

@@ -1,3 +1,5 @@
+import { normalizeCodex } from '../adapters/codex';
+import { RawRecord } from '../bus';
 import { ACKS, TALK_MS, THANKS } from '../choreography';
 import { manualClock, seededRng } from '../clock';
 import { CYCLE_MS } from '../cycles';
@@ -325,19 +327,18 @@ describe('Director at the desk', () => {
     expect(actor(frame, LEAD_WORKER).state).toBe('slump');
   });
 
-  it('never cuts a beat: the sign-off waits for the running tool, then plays in full', () => {
+  it('never cuts a beat: the typing plays out its loop, then the sign-off plays in full', () => {
     const { clock, director } = setup();
     director.ingest(toolStart({}, { name: 'Bash', kind: 'execute' }));
     run(director, clock, 1000);
     director.ingest(ev('turn.stop', { meta: { text: 'done' } }));
 
-    // The prompt reply must not pull the lead off the running command.
-    const still = run(director, clock, 2000);
+    // The reply does not pull the lead off the keys mid-tap.
+    const still = run(director, clock, 50);
     expect(actor(still, LEAD_WORKER).state).toBe('working');
     expect(desk(still)?.phase).toBe('waiting_on_user');
 
     // The tap it is in finishes, then the sign-off plays.
-    director.ingest(toolEnd({}, { name: 'Bash', kind: 'execute' }));
     const states = statesOf(director, clock, TALK_MS + 2000 + CYCLE_MS.typing);
     expect(states).toEqual(['working', 'talking', 'waiting']);
     expect(actor(director.frame(), LEAD_WORKER).bubble).toBeUndefined();
@@ -517,6 +518,111 @@ describe('Director at the desk', () => {
     expect(talking.state).toBe('talking');
     expect(talking.bubble).toBe('add a test for the parser');
     expect(run(director, clock, 4000).human.state).toBe('idle');
+  });
+});
+
+describe('Director turn end', () => {
+  /** How long after the stop the lead was still typing, and every state it went through. */
+  function afterStop(director: Director, clock: ReturnType<typeof manualClock>, ms = 8000) {
+    let typingMs = 0;
+    const states: string[] = [];
+    run(director, clock, ms, 50, (t) => {
+      const state = actor(director.frame(), LEAD_WORKER).state;
+      if (state === 'working') {
+        typingMs = t;
+      }
+      if (states[states.length - 1] !== state) {
+        states.push(state);
+      }
+    });
+    return { typingMs, states };
+  }
+
+  it.each([
+    ['a stop', {}],
+    ['an interrupt', { interrupted: true }],
+    ['a stop with a reply', { text: 'stopped there' }],
+    ['a failed stop', { error: 'rate limited' }],
+  ])('stops typing a call that never reported back when %s ends the turn', (_, meta) => {
+    const { clock, director } = setup();
+    director.ingest(toolStart({}, { name: 'Bash', kind: 'execute', detail: 'yarn test' }));
+    run(director, clock, 2400);
+    director.ingest(ev('turn.stop', { ts: 3400, meta }));
+
+    const { typingMs, states } = afterStop(director, clock);
+    // The tap it was in finishes (never cut), and that is the last of it.
+    expect(states[0]).toBe('working');
+    expect(typingMs).toBeLessThanOrEqual(CYCLE_MS.typing + 50);
+    expect(states.slice(1)).not.toContain('working');
+    const frame = director.frame();
+    expect(actor(frame, LEAD_WORKER).state).toBe('waiting');
+    expect(desk(frame)?.phase).toBe('waiting_on_user');
+    expect(desk(frame)?.screen).toBeUndefined();
+    expect(director.office().sessions[DEFAULT_BUS].workers[LEAD_WORKER].tools).toEqual({});
+  });
+
+  it('stops typing when a Codex turn is interrupted mid-command', () => {
+    const { clock, director } = setup();
+    const record = (ev: string, over: Partial<RawRecord> = {}): SequencedEvent => ({
+      seq: seq++,
+      harness: 'codex',
+      event: normalizeCodex({ ts: 1000, ev, sid: 's1', ...over } as RawRecord)!,
+    });
+    director.ingest(record('PreToolUse', { tool: 'Bash', tuid: 'exec-1', detail: 'yarn test' }));
+    run(director, clock, 2400);
+    const interrupt = record('Interrupt', { ts: 3400 });
+    expect(interrupt.event).toMatchObject({ kind: 'turn.stop', meta: { interrupted: true } });
+    director.ingest(interrupt);
+
+    const { typingMs, states } = afterStop(director, clock);
+    expect(typingMs).toBeLessThanOrEqual(CYCLE_MS.typing + 50);
+    expect(states.slice(1)).not.toContain('working');
+    expect(desk(director.frame())?.phase).toBe('waiting_on_user');
+  });
+
+  it('still types for the dwell minimum when the turn ends right after the call', () => {
+    const { clock, director } = setup();
+    director.ingest(toolStart({}, { name: 'Bash', kind: 'execute' }));
+    director.ingest(ev('turn.stop', { meta: { interrupted: true } }));
+
+    const typed = heldFor(
+      director,
+      clock,
+      (frame) => actor(frame, LEAD_WORKER).state === 'working'
+    );
+    expect(typed).toBeGreaterThanOrEqual(900);
+    expect(afterStop(director, clock, 4000).states).not.toContain('working');
+  });
+
+  it('stops typing a call denied without a word, while the turn goes on', () => {
+    const { clock, director } = setup();
+    director.ingest(
+      toolStart({}, { id: 'rm', name: 'Bash', kind: 'execute', detail: 'rm -rf dist' })
+    );
+    run(director, clock, 1500);
+    director.ingest(
+      ev('approval.denied', { tool: { id: 'rm', name: 'Bash', kind: 'execute', status: 'failed' } })
+    );
+
+    const { typingMs, states } = afterStop(director, clock, 4000);
+    expect(typingMs).toBeLessThanOrEqual(CYCLE_MS.typing + 50);
+    expect(states.slice(1)).not.toContain('working');
+    expect(desk(director.frame())?.phase).toBe('working');
+  });
+
+  it('leaves a helper at work when its lead ends the turn: it may be working in the background', () => {
+    const { clock, director } = setup();
+    director.ingest(ev('worker.start', { worker: 'h1', workerType: 'Explore' }));
+    run(director, clock, walkMs(6000));
+    director.ingest(toolStart({ worker: 'h1' }, { id: 'h1-grep', name: 'Grep', kind: 'search' }));
+    run(director, clock, 1500);
+    director.ingest(ev('turn.stop'));
+
+    const frame = run(director, clock, 3000);
+    expect(actor(frame, 'h1').state).toBe('working');
+    director.ingest(toolEnd({ worker: 'h1' }, { id: 'h1-grep', name: 'Grep', kind: 'search' }));
+    const done = run(director, clock, 2000);
+    expect(actor(done, 'h1').state).not.toBe('working');
   });
 });
 

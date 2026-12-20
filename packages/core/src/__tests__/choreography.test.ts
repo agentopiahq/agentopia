@@ -242,7 +242,7 @@ describe('defaultChoreography', () => {
   it.each(['approval.denied', 'turn.stop', 'turn.user'] as const)(
     'answers no to every ask still held open on %s',
     (kind) => {
-      const release = defaultChoreography[kind]!.release!(ctx({ kind }));
+      const [release] = [defaultChoreography[kind]!.release!(ctx({ kind }))].flat();
       expect(release).toMatchObject({
         slot: 'approval:',
         prefix: true,
@@ -252,6 +252,16 @@ describe('defaultChoreography', () => {
       });
     }
   );
+
+  it.each([
+    [{ id: 'toolu_1', name: 'Bash' }, 'toolu_1'],
+    [{ name: 'Bash' }, 'Bash'],
+  ])('closes the call it denies, %p, on approval.denied', (tool, slot) => {
+    const release = defaultChoreography['approval.denied']!.release!(
+      ctx({ kind: 'approval.denied', tool: { kind: 'execute', status: 'failed', ...tool } })
+    );
+    expect([release].flat()).toContainEqual({ slot, on: 'worker', ifOpen: true });
+  });
 
   it('sends the whole session to the cabinets to compact, at double dwell', () => {
     const choreography = defaultChoreography['context.compact']!;
