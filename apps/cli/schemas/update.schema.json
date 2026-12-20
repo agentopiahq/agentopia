@@ -1,0 +1,28 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "~/.agentopia/cache/update.json",
+  "type": "object",
+  "properties": {
+    "checkedAt": { "type": "number" },
+    "latest": {
+      "anyOf": [{ "$ref": "#/definitions/Release" }, { "type": "null" }],
+      "description": "Null when the check failed."
+    },
+    "error": { "type": "string", "description": "Why it failed, when it did." }
+  },
+  "required": ["checkedAt", "latest"],
+  "additionalProperties": false,
+  "description": "`update.json`: the last answer from npm, kept between runs.",
+  "definitions": {
+    "Release": {
+      "type": "object",
+      "properties": {
+        "version": { "type": "string" },
+        "tarball": { "type": "string" },
+        "integrity": { "type": "string", "description": "`sha512-<base64>`, as npm publishes it." }
+      },
+      "required": ["version", "tarball", "integrity"],
+      "additionalProperties": false
+    }
+  }
+}

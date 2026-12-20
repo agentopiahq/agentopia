@@ -1,0 +1,153 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "~/.agentopia/cache/limits/<harness>-<account>.json",
+  "type": "object",
+  "properties": {
+    "schema": { "type": "number" },
+    "backfilled": { "type": "boolean" },
+    "history": { "$ref": "#/definitions/LimitsHistory" }
+  },
+  "required": ["schema", "history"],
+  "additionalProperties": false,
+  "description": "`limits/<harness>-<account>.json`: one account's plan limits, by window and reset.",
+  "definitions": {
+    "LimitsHistory": {
+      "type": "object",
+      "properties": {
+        "harness": { "type": "string" },
+        "account": { "type": "string" },
+        "plan": { "type": "string" },
+        "latest": {
+          "anyOf": [{ "$ref": "#/definitions/PlanLimits" }, { "type": "null" }],
+          "description": "The newest reading, whole: what the slide shows as the current period."
+        },
+        "periods": {
+          "type": "array",
+          "items": { "$ref": "#/definitions/LimitPeriod" },
+          "description": "Oldest first."
+        }
+      },
+      "required": ["harness", "latest", "periods"],
+      "additionalProperties": false
+    },
+    "PlanLimits": {
+      "type": "object",
+      "properties": {
+        "harness": { "type": "string" },
+        "account": {
+          "type": "string",
+          "description": "A short id for the signed-in account, when it is known."
+        },
+        "plan": {
+          "type": "string",
+          "description": "The plan's name, as the service gives it (`max`, `prolite`, `free`)."
+        },
+        "readAt": { "type": "number", "description": "When this was read, epoch ms." },
+        "source": {
+          "type": "string",
+          "description": "Where it was read from: `get_usage`, `usage-text`, `app-server`, `rollout`."
+        },
+        "windows": { "type": "array", "items": { "$ref": "#/definitions/LimitWindow" } },
+        "breakdown": {
+          "type": "object",
+          "properties": {
+            "window": { "type": "string" },
+            "rows": { "type": "array", "items": { "$ref": "#/definitions/LimitShare" } }
+          },
+          "required": ["window", "rows"],
+          "additionalProperties": false,
+          "description": "What the window named used it on, when the service breaks it down."
+        }
+      },
+      "required": ["harness", "readAt", "source", "windows"],
+      "additionalProperties": false
+    },
+    "LimitWindow": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Stable across readings: `session`, `all`, `model:fable`, `codex:10080`."
+        },
+        "kind": { "$ref": "#/definitions/LimitKind" },
+        "label": {
+          "type": "string",
+          "description": "What it limits, for people: `All models`, `Fable`, `Codex`."
+        },
+        "usedPercent": {
+          "type": "number",
+          "description": "How much of it is used, 0 to 100 (or past 100, where the service says so)."
+        },
+        "resetsAt": {
+          "type": ["number", "null"],
+          "description": "When it resets, epoch ms; null when the service does not say."
+        },
+        "windowMs": {
+          "type": ["number", "null"],
+          "description": "How long the window is, ms; null when the service does not say."
+        },
+        "allowancePercent": {
+          "type": "number",
+          "description": "Where a scoped window is a share of a bigger one: up to how much of that window it may use (Claude's Fable: up to 50% of the weekly limit)."
+        }
+      },
+      "required": ["id", "kind", "label", "usedPercent", "resetsAt", "windowMs"],
+      "additionalProperties": false
+    },
+    "LimitKind": {
+      "type": "string",
+      "enum": ["session", "all", "model", "other"],
+      "description": "What a window limits: a short session, everything, one model, or something else metered."
+    },
+    "LimitShare": {
+      "type": "object",
+      "properties": {
+        "key": { "type": "string" },
+        "label": { "type": "string" },
+        "percent": { "type": "number", "description": "Of the window's limit, 0 to 100." }
+      },
+      "required": ["key", "label", "percent"],
+      "additionalProperties": false,
+      "description": "One part of a window's use: Claude Code's share of the week, or the chats'."
+    },
+    "LimitPeriod": {
+      "type": "object",
+      "properties": {
+        "window": { "type": "string" },
+        "kind": { "$ref": "#/definitions/LimitKind" },
+        "label": { "type": "string" },
+        "windowMs": { "type": "number" },
+        "start": { "type": "number", "description": "When it began: its reset less its length." },
+        "resetsAt": { "type": "number" },
+        "used": {
+          "type": "number",
+          "description": "The last figure read in it, which is its final one once it has reset."
+        },
+        "peak": {
+          "type": "number",
+          "description": "The highest figure read in it (a figure can fall, as old use rolls off)."
+        },
+        "readAt": { "type": "number", "description": "When `used` was read." },
+        "allowancePercent": { "type": "number" },
+        "breakdown": {
+          "type": "array",
+          "items": { "$ref": "#/definitions/LimitShare" },
+          "description": "What it was used on, as last read."
+        }
+      },
+      "required": [
+        "window",
+        "kind",
+        "label",
+        "windowMs",
+        "start",
+        "resetsAt",
+        "used",
+        "peak",
+        "readAt"
+      ],
+      "additionalProperties": false,
+      "description": "A plan's limits over time: every window the account has had, by when it reset, at the last figure read before it did. Pure: readings are handed in as they are made, and the clock and the time zone come from the caller.\n\nA window is known by its id and its reset, never by the calendar, so two accounts whose weeks start on different days each keep their own weeks. A reset that moves (a limit reset granted early) starts a new window."
+    }
+  }
+}

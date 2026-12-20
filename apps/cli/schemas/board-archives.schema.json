@@ -1,0 +1,14 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "~/.agentopia/cache/board/archives.json",
+  "type": "object",
+  "properties": {
+    "schema": { "type": "number" },
+    "version": { "type": "string" },
+    "archives": { "type": "object", "additionalProperties": {} }
+  },
+  "required": ["schema", "version", "archives"],
+  "additionalProperties": false,
+  "description": "`board/archives.json`: each harness's app archive, as its source keeps it (Claude's: `[path, { mtimeMs, sessions, archived }]` per desktop record).",
+  "definitions": {}
+}
