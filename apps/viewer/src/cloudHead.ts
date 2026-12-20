@@ -2,7 +2,8 @@
  * Codex's head: a puffy cloud set on Claude's body, with three swirls of hair
  * on its crown.
  *
- * The geometry is T's design board (the "Codex avatar" section, default face),
+ * The geometry is T's design board (the "Codex avatar" section's light taper
+ * version, default face),
  * drawn in the board's own 240-unit square and carried over here unchanged:
  * the board traced Claude's body from a render, so its torso fixes the scale
  * and place of everything on it. Claude's torso is 10.4 rig units across at
@@ -25,14 +26,15 @@ const rig = (x: number, y: number): [number, number] => [
 
 /**
  * The cloud's outline as the board draws it, before its transforms: lumpy
- * lobes round the top and sides over a nearly flat base. Traced the other way
+ * lobes round the top and sides over a nearly flat base, the lower half
+ * tapering in and a little squashed, so the head narrows down to the neck. Traced the other way
  * round from the board's path, so it winds like the torso and the two fill as
  * one shape rather than cancelling where they overlap.
  */
 const CLOUD =
-  'M70 172 Q120 180 170 172 C186 178 204 166 196 146 C212 138 214 108 196 100 ' +
-  'C204 78 182 60 160 70 C150 50 120 50 110 70 C92 58 64 70 64 96 C42 96 34 122 48 136 ' +
-  'C36 150 46 174 70 172 Z';
+  'M80.4 165.5 Q120 172.6 159.6 165.5 C171.1 170.8 187.8 160.2 185.6 142.6 ' +
+  'C201.4 135.6 210.9 108 195.2 100 C204 78 182 60 160 70 C150 50 120 50 110 70 ' +
+  'C92 58 64 70 64 96 C42 96 40.1 121.5 55.9 133.8 C48.5 146.2 61.9 167.3 80.4 165.5 Z';
 
 /**
  * The board's transforms on that outline, as one matrix: drawn at 0.8,
@@ -67,7 +69,24 @@ export function cloudShape(): Path2D {
 export const CLOUD_TOP = -rig(0, 46.2)[1];
 
 /** The lowest the cloud's base comes, where a sweater's neck starts. */
-export const CLOUD_BASE = rig(0, 137)[1];
+export const CLOUD_BASE = rig(0, 131.9)[1];
+
+/** Rig units per pixel of the render of Claude the board traced its body from. */
+const PX = K / 2.43;
+/** A height on that render (the board draws it at 1/2.43, its torso's base at 197.9), in rig space. */
+const renderY = (y: number): number => rig(0, 197.9 + (y - 665) / 2.43)[1];
+
+/**
+ * The slimmer body the cloud sits on, against Claude's: the torso 9 render
+ * pixels narrower each side, out of a neck 15 narrower that flares into the
+ * shoulders below the head. Arms and legs are Claude's own, moved in with it:
+ * the arms the whole 9, the legs only as far as the base narrows.
+ */
+export const CLOUD_BUILD = {
+  slim: 9 * PX,
+  baseSlim: 4.05 * PX,
+  neck: { slim: 15 * PX, to: renderY(500), via: renderY(518), out: renderY(528) },
+};
 
 /**
  * Where its face sits and how big it is, against Claude's: the board's eyes
