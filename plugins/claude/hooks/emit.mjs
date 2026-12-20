@@ -214,11 +214,31 @@ function firstLine(text) {
   return undefined;
 }
 
+/** The files a Codex patch touches, in the order it names them. */
+function patchFiles(patch) {
+  if (typeof patch !== 'string') {
+    return [];
+  }
+  return [...patch.matchAll(/^\*\*\* (?:Add|Update|Delete) File: (.+)$/gm)].map((m) => m[1].trim());
+}
+
+/**
+ * Codex names some tools with their namespace in front, run together
+ * (`collaborationspawn_agent`): the tool's own name, without it.
+ */
+function codexTool(name) {
+  if (typeof name !== 'string') {
+    return name;
+  }
+  const own = /(spawn_agent|wait_agent|send_input|close_agent|resume_agent)$/.exec(name);
+  return own ? own[1] : name;
+}
+
 /** The one detail that best describes a tool call, per tool. */
 function describeTool(name, input) {
   const i = input && typeof input === 'object' ? input : {};
   const out = {};
-  switch (name) {
+  switch (codexTool(name)) {
     case 'Read':
     case 'Edit':
     case 'Write':
@@ -264,6 +284,34 @@ function describeTool(name, input) {
       break;
     case 'TodoWrite':
       out.detail = Array.isArray(i.todos) ? `${i.todos.length} todos` : undefined;
+      break;
+    // Codex's own tools.
+    case 'apply_patch': {
+      const files = patchFiles(i.command || i.input || i.patch);
+      out.path = clip(files[0], 200);
+      out.detail =
+        files.length > 1 ? `${shortPath(files[0])} +${files.length - 1}` : shortPath(files[0]);
+      break;
+    }
+    case 'exec_command':
+    case 'shell':
+    case 'local_shell':
+      out.detail = clip(Array.isArray(i.command) ? i.command.join(' ') : i.cmd || i.command, 70);
+      break;
+    case 'spawn_agent':
+      out.detail = clip(i.task_name || i.agent_type, 40);
+      // The helper's role, where the call names one; Codex's own helper is `default`.
+      out.spawn = clip(i.agent_type || 'default', 40);
+      break;
+    case 'update_plan':
+      out.detail = Array.isArray(i.plan) ? `${i.plan.length} steps` : clip(i.explanation, 40);
+      break;
+    case 'view_image':
+      out.path = clip(i.path, 200);
+      out.detail = shortPath(i.path);
+      break;
+    case 'web_search':
+      out.detail = clip(i.query, 40);
       break;
     default:
       out.detail = clip(i.description || i.query || i.pattern || i.prompt, 40);
@@ -400,6 +448,10 @@ function sessionName(sid, home, full, transcript, renamed) {
   if (typeof sid !== 'string' || !sid || !home) {
     return { name: undefined, source: undefined };
   }
+  if (HARNESS === 'codex') {
+    const name = codexThreadName(sid, home);
+    return { name, source: name ? 'desktop' : undefined };
+  }
   if (full) {
     const custom = customTitle(transcript, sid);
     if (custom) {
@@ -456,6 +508,36 @@ function sessionName(sid, home, full, transcript, renamed) {
     return { name: clip(live.name, 120) || undefined, source: undefined };
   }
   return { name: undefined, source: undefined };
+}
+
+/**
+ * Codex's name for a thread, the one its app shows: the latest
+ * `thread_name` its session index (`$CODEX_HOME/session_index.jsonl`, one
+ * line per naming) gives this session. A short file, read from its end.
+ */
+function codexThreadName(sid, home) {
+  const index = `${process.env.CODEX_HOME || `${home}/.codex`}/session_index.jsonl`;
+  const text = readTail(index, TRANSCRIPT_TAIL);
+  if (!text) {
+    return undefined;
+  }
+  const lines = text.split('\n');
+  for (let n = lines.length - 1; n >= 0; n--) {
+    if (lines[n].includes(sid)) {
+      try {
+        const record = JSON.parse(lines[n]);
+        if (record && record.id === sid) {
+          const name = clip(record.thread_name, 120);
+          if (name) {
+            return name;
+          }
+        }
+      } catch {
+        // A torn first line. Keep looking.
+      }
+    }
+  }
+  return undefined;
 }
 
 /** The turn-level events that carry a full session-name sample. */
@@ -527,6 +609,8 @@ function describeEvent(ev, p) {
     case 'PermissionRequest':
     case 'PermissionDenied':
       return { detail: clip(p.tool_name, 40) };
+    case 'PostModelRequest':
+      return { src: clip(p.status, 20), msg: clip(p.error, 80) };
     default:
       return {};
   }
@@ -602,7 +686,12 @@ function main() {
     Object.assign(record, describeTool(payload.tool_name, payload.tool_input));
   }
   if (ev === 'PostToolUse') {
-    record.ok = true;
+    // Codex has no failure event: a command that failed says so in its output.
+    const exit =
+      typeof payload.tool_response === 'string'
+        ? /^Exit code: (-?\d+)/.exec(payload.tool_response)
+        : null;
+    record.ok = !exit || exit[1] === '0';
     if (typeof payload.duration_ms === 'number') {
       record.ms = payload.duration_ms;
     }
