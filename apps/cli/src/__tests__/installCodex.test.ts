@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
-import { CODEX_PLUGIN_ID, CodexInstaller, codexPluginTables } from '../install';
+import { CODEX_PLUGIN_ID, CodexInstaller, codexPluginTables, hookLabel } from '../install';
 
 const PLUGIN_DIR = resolve(__dirname, '../../../../plugins/codex');
 const PLUGIN = { manifest: '.codex-plugin/plugin.json', hooks: 'hooks/hooks.json' };
@@ -56,7 +56,12 @@ function fakeCodex() {
         force: true,
       });
       mkdirSync(join(cache, '.codex-plugin'), { recursive: true });
+      mkdirSync(join(cache, 'hooks'), { recursive: true });
       writeFileSync(join(cache, PLUGIN.manifest), manifest);
+      writeFileSync(
+        join(cache, PLUGIN.hooks),
+        readFileSync(join(source, 'agentopia', PLUGIN.hooks))
+      );
       const rest = toml().replace(/\[plugins\."agentopia@agentopia"\][^[]*/, '');
       writeFileSync(config, `${rest}[plugins."agentopia@agentopia"]\nenabled = true\n`);
     } else if (verb === 'remove') {
@@ -178,5 +183,33 @@ describe('CodexInstaller', () => {
       '[[hooks.SessionStart]]\n[[hooks.SessionStart.hooks]]\ncommand = "node ~/agentopia/plugins/codex/hooks/emit.mjs"\n'
     );
     expect(installer(fakeCodex().run).strayHooks()).toEqual(['SessionStart', 'Stop']);
+  });
+
+  it('names the hooks Codex has no trust recorded for', () => {
+    const codex = fakeCodex();
+    installer(codex.run).install(PLUGIN_DIR, NODE);
+    expect(installer(codex.run).unreviewedHooks()).toHaveLength(14);
+
+    const key = (event: string) => `${CODEX_PLUGIN_ID}:hooks/hooks.json:${hookLabel(event)}:0:0`;
+    writeFileSync(
+      codex.config,
+      `${readFileSync(codex.config, 'utf8')}\n[hooks.state."${key('PreToolUse')}"]\ntrusted_hash = "sha256:a"\n` +
+        `hooks.state."${key('Stop')}".trusted_hash = "sha256:b"\n`
+    );
+    const unreviewed = installer(codex.run).unreviewedHooks();
+    expect(unreviewed).toHaveLength(12);
+    expect(unreviewed).not.toContain('PreToolUse');
+    expect(unreviewed).not.toContain('Stop');
+  });
+});
+
+describe('hookLabel', () => {
+  it.each([
+    ['PreToolUse', 'pre_tool_use'],
+    ['SessionStart', 'session_start'],
+    ['Stop', 'stop'],
+    ['PostModelRequest', 'post_model_request'],
+  ])('labels %s as %s', (event, label) => {
+    expect(hookLabel(event)).toBe(label);
   });
 });

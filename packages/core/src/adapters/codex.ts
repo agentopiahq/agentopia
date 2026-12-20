@@ -30,6 +30,7 @@ const TOOL_KINDS_BY_NAME: Record<string, ToolKind> = {
   spawn_agent: 'think',
   wait_agent: 'think',
   send_input: 'think',
+  send_message: 'think',
   close_agent: 'think',
   resume_agent: 'think',
   update_plan: 'think',
@@ -41,7 +42,8 @@ const TOOL_KINDS_BY_NAME: Record<string, ToolKind> = {
  * (`collaborationspawn_agent`): the tool's own name, without it.
  */
 export function codexToolName(name: string | undefined): string | undefined {
-  const own = name && /(spawn_agent|wait_agent|send_input|close_agent|resume_agent)$/.exec(name);
+  const own =
+    name && /(spawn_agent|wait_agent|send_input|send_message|close_agent|resume_agent)$/.exec(name);
   return own ? own[1] : name;
 }
 

@@ -135,6 +135,52 @@ export class CodexInstaller implements PluginInstaller {
     };
   }
 
+  /**
+   * Events whose hooks Codex has no trust recorded for, in its `config.toml`
+   * (`[hooks.state."<plugin>:hooks/hooks.json:<event>:0:0"]`, written when
+   * the user trusts them in /hooks). A trust given before an update no longer
+   * matches the hooks, and Codex asks again: only Codex can tell, by hash.
+   */
+  unreviewedHooks(): string[] {
+    if (!this.state().installed) {
+      return [];
+    }
+    const toml = readText(join(this.home(), 'config.toml')) ?? '';
+    const trusted = new Set<string>();
+    let current: string | null = null;
+    for (const raw of toml.split('\n')) {
+      const line = raw.trim();
+      const table = /^\[hooks\.state\."([^"]+)"\]$/.exec(line);
+      if (table) {
+        current = table[1] ?? null;
+      } else if (line.startsWith('[')) {
+        current = null;
+      } else if (current && /^trusted_hash\s*=/.test(line)) {
+        trusted.add(current);
+      }
+      const inline = /^hooks\.state\."([^"]+)"\.trusted_hash\s*=/.exec(line);
+      if (inline?.[1]) {
+        trusted.add(inline[1]);
+      }
+    }
+    const events = Object.keys(this.wiredEvents());
+    return events.filter(
+      (event) => !trusted.has(`${CODEX_PLUGIN_ID}:${this.plugin.hooks}:${hookLabel(event)}:0:0`)
+    );
+  }
+
+  /** The events the installed plugin's hooks file wires, from Codex's cached copy. */
+  private wiredEvents(): Record<string, unknown> {
+    const dir = join(this.home(), 'plugins', 'cache', MARKETPLACE, PLUGIN);
+    try {
+      const version = readdirSync(dir).sort().reverse()[0];
+      const text = version ? readText(join(dir, version, this.plugin.hooks)) : null;
+      return (text ? (JSON.parse(text) as { hooks?: Record<string, unknown> }).hooks : {}) ?? {};
+    } catch {
+      return {};
+    }
+  }
+
   /** Events whose hooks, in Codex's own `hooks.json` or `config.toml`, run an agentopia emitter. */
   strayHooks(): string[] {
     const stray = new Set<string>();
@@ -240,6 +286,11 @@ export class CodexInstaller implements PluginInstaller {
     const toml = readText(join(this.home(), 'config.toml')) ?? '';
     return toml.split('\n').some((line) => line.trim() === `[marketplaces.${MARKETPLACE}]`);
   }
+}
+
+/** Codex's name for an event in a hook's trust key: `PreToolUse` → `pre_tool_use`. */
+export function hookLabel(event: string): string {
+  return event.replace(/(?<=[a-z])(?=[A-Z])/g, '_').toLowerCase();
 }
 
 function marketplaceManifest() {

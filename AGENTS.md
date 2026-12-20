@@ -178,8 +178,8 @@ by degrading rather than throwing, because hooks can be missed.
   usage or title fact, plus its `PriceTable`), registered in `USAGE_ADAPTERS`; and a
   `UsageReader` in `apps/cli/src/usage/` that finds and follows its files (subclass
   `JsonlUsageReader` and list the files), returned by the harness's `usage()` in `harness.ts`.
-  `OfficeUsage` adds every reader up into one report, rows kept apart by harness. Only Claude
-  Code has one so far. Cost is worked out at report time from models.dev prices
+  `OfficeUsage` adds every reader up into one report, rows kept apart by harness. Claude Code
+  and Codex have one (Codex's reads its rollout files, zstd archives too). Cost is worked out at report time from models.dev prices
   (`apps/cli/src/usage/prices.ts`: fetched at most daily, from agentopia.town's `/api/prices` pass-through in `apps/web` (`src/prices.ts`) and then models.dev itself, cached in `~/.agentopia/cache`) laid over the adapter's bundled `PriceTable`, which is the
   offline fallback and keeps what models.dev lacks (1-hour cache writes, fast mode). Unknown
   models count as $0 and are named in the report. The marketing hero has no server: it feeds
@@ -223,7 +223,7 @@ by degrading rather than throwing, because hooks can be missed.
 
 Harness-specific code is split by layer on purpose (the plugin stays out of the workspace,
 core stays pure, the viewer owns the art), so a harness is a file named after it in each
-layer — `claude.ts` today — plus one entry in that layer's registry. The harness id (the
+layer — `claude.ts` and `codex.ts` today — plus one entry in that layer's registry. The harness id (the
 plugin's directory name) travels with every session: the emitter stamps `h` on each record,
 the server tags each streamed event with `harness`, the director stages each desk by it and
 reports it on `Actor.harness`, and the viewer draws the actor in its skin. For `<id>`:

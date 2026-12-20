@@ -108,6 +108,16 @@ function checkInstall(bin: string, installer: PluginInstaller, pluginDir: string
       )
     );
   }
+  const unreviewed = state.installed ? (installer.unreviewedHooks?.() ?? []) : [];
+  if (unreviewed.length > 0) {
+    checks.push(
+      check(
+        `${installer.harness} hooks trusted`,
+        false,
+        `${unreviewed.length} hooks not yet trusted, so they don't run. ${installer.reviewHint ?? ''}`.trim()
+      )
+    );
+  }
   const stray = installer.strayHooks();
   if (stray.length > 0) {
     checks.push(

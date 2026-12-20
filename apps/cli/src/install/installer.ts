@@ -31,8 +31,13 @@ export interface PluginInstaller {
   removeCommand(id: string): string;
   /** The agent's own files that `strayHooks` reads, as a user would name them. */
   readonly settingsFiles: string;
-  /** What the user still has to do once it is installed, if anything. */
-  readonly afterInstall?: string;
+  /**
+   * Events whose installed hooks the agent will not run until the user
+   * reviews them (Codex asks for each new or changed hook to be trusted).
+   */
+  unreviewedHooks?(): string[];
+  /** How to review them, said when `unreviewedHooks` names any. */
+  readonly reviewHint?: string;
 }
 
 export interface InstallState {

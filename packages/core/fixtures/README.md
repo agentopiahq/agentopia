@@ -102,6 +102,20 @@ hand its report to the lead, the last thing it does): the adapter reads the hand
 `PostToolUse` as `worker.stop`, so the helper walks out instead of staying at its lead's
 desk for the rest of the session.
 
+## 07 — a Codex session
+
+A real 2026-12 `codex exec` run (paths scrubbed to `/work/demo`), recorded by the Codex
+plugin's emitter, so every line carries `h: "codex"` and goes through `normalizeCodex`:
+
+- Codex's shell tool is `Bash` with the command as its input; the adapter reads the command's
+  first word, so `ls` is a search and `cat README.md` a read.
+- `apply_patch` (twice: add, then update) is an edit of the first file the patch touches.
+- The lead spawns a helper with `collaborationspawn_agent` (Codex namespaces its agent tools),
+  then waits on it with `collaborationwait_agent`. `SubagentStart` arrives after the spawn's
+  `PostToolUse`, and the helper's own `wc -l` carries its `aid`.
+- Codex has no failure event and no `Notification`: a failed command is a `PostToolUse` whose
+  output starts `Exit code: N`, which the emitter records as `ok: false`.
+
 ## Prompt cases
 
 `prompts.json` is not a bus file: it lists prompts as Claude Code's hosts deliver them

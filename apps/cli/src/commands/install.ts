@@ -48,6 +48,14 @@ function warnStray(harness: Harness, installer: PluginInstaller): void {
   }
 }
 
+/** Say so when the agent won't run the installed hooks until the user reviews them. */
+function warnUnreviewed(installer: PluginInstaller): void {
+  const unreviewed = installer.unreviewedHooks?.() ?? [];
+  if (unreviewed.length > 0 && installer.reviewHint) {
+    process.stdout.write(`${paint.amber('note')} ${installer.reviewHint}\n`);
+  }
+}
+
 /** Install one harness's plugin, reporting each step. True when it is in. */
 function installOne(harness: Harness, installer: PluginInstaller): boolean {
   const pluginDir = pluginDirFor(harness.id);
@@ -74,9 +82,7 @@ function installOne(harness: Harness, installer: PluginInstaller): boolean {
         `Restart the ${harness.app ?? harness.label} desktop app, and any ${harness.bin} ` +
         'sessions already running, so they load it.\n'
     );
-    if (installer.afterInstall) {
-      process.stdout.write(`${paint.amber('note')} ${installer.afterInstall}\n`);
-    }
+    warnUnreviewed(installer);
   }
   return done;
 }
@@ -263,6 +269,7 @@ export async function setUpInstalls(options: { yes: boolean }): Promise<void> {
     });
     if (action === 'ready') {
       warnStray(harness, installer);
+      warnUnreviewed(installer);
     } else if (action === 'no-agent') {
       process.stdout.write(
         paint.dim(`${harness.bin} isn't on your PATH, so there is no ${harness.label} to record.\n`)

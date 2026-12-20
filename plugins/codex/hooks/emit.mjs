@@ -230,7 +230,7 @@ function codexTool(name) {
   if (typeof name !== 'string') {
     return name;
   }
-  const own = /(spawn_agent|wait_agent|send_input|close_agent|resume_agent)$/.exec(name);
+  const own = /(spawn_agent|wait_agent|send_input|send_message|close_agent|resume_agent)$/.exec(name);
   return own ? own[1] : name;
 }
 
