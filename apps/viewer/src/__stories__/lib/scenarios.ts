@@ -268,7 +268,9 @@ export function notifyScenario(): Scenario {
  * couple of helpers, and every event kind the vocabulary has — taking a
  * request, delegating it, hitting a failure, waiting on approval, compacting,
  * and signing off — while two neighbours share the office, one editing and
- * reporting back, one asking for approval and being told no.
+ * reporting back, one asking for approval and being told no. Session `a` is
+ * Claude Code's and the neighbours are Codex's (`SHOWCASE_HARNESSES`), so the
+ * office shows both agents side by side, each staged by its own registry.
  *
  * This is the story to open when showing someone what the office *is*, so it
  * is written for narrative rather than coverage: the beats are spaced so the
@@ -276,6 +278,13 @@ export function notifyScenario(): Scenario {
  * registers. Session `a` still touches all 15 kinds, and `EVENT_KINDS` is
  * asserted against it so a new kind cannot be added without appearing here.
  */
+/** Whose each showcase session is, by bus. */
+export const SHOWCASE_HARNESSES: Readonly<Record<string, string>> = {
+  a: 'claude',
+  b: 'codex',
+  c: 'codex',
+};
+
 export function showcaseScenario(): Scenario {
   const on = (bus: string, timed: TimedEvent): TimedEvent => ({
     ...timed,
@@ -377,7 +386,10 @@ export function showcaseScenario(): Scenario {
   // the future, which would hold those starts back until the earlier end came
   // due. Sorting is stable, so ties keep the order written above — a
   // `worker.start` still precedes the work that worker does.
-  const events = [...own.map((timed) => on('a', timed)), ...neighbours];
+  const events = [...own.map((timed) => on('a', timed)), ...neighbours].map((timed) => ({
+    ...timed,
+    harness: SHOWCASE_HARNESSES[timed.bus ?? 'a'],
+  }));
   events.sort((a, b) => a.event.ts - b.event.ts);
   return { events, watch: LEAD_WORKER, watchBus: 'a', durationMs: 58_000 };
 }

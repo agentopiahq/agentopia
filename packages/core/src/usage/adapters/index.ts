@@ -1,7 +1,9 @@
 import { UsageAdapter } from '../entry';
 import { claudeCodeUsage } from './claude';
+import { codexUsage } from './codex';
 
 export * from './claude';
+export * from './codex';
 
 /**
  * Every harness's usage adapter, by harness id. Adding a harness's usage is
@@ -10,6 +12,7 @@ export * from './claude';
  */
 export const USAGE_ADAPTERS: Readonly<Record<string, UsageAdapter>> = {
   [claudeCodeUsage.harness]: claudeCodeUsage,
+  [codexUsage.harness]: codexUsage,
 };
 
 export const usageAdapterFor = (harness: string): UsageAdapter | null =>

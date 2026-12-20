@@ -3,10 +3,9 @@ import { join } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 
 import { paint } from '../format';
-import { Harness, installers } from '../harness';
+import { Harness, agentBin, installers } from '../harness';
 import { PluginInstaller, Step } from '../install';
 import { agentopiaHome, pluginDirFor } from '../paths';
-import { binaryOnPath } from './doctor';
 
 /**
  * `agentopia install` and `agentopia uninstall`: the standing install, so a
@@ -33,7 +32,7 @@ function warnStray(harness: Harness, installer: PluginInstaller): void {
         `note ${harness.label} also has agentopia installed as ${state.elsewhere.join(', ')}, ` +
           'so every event would be recorded twice.\n' +
           `     Keep one: ${paint.bold('agentopia uninstall')}, or ` +
-          `${paint.bold(`${harness.bin} plugin uninstall ${state.elsewhere[0]}`)}.\n`
+          `${paint.bold(installer.removeCommand(state.elsewhere[0]!))}.\n`
       )
     );
   }
@@ -43,9 +42,17 @@ function warnStray(harness: Harness, installer: PluginInstaller): void {
       paint.amber(
         `note ${harness.label}'s own settings also run agentopia's emitter on ${stray.length} ` +
           `events (${stray.join(', ')}), so every event would be recorded twice.\n` +
-          '     Remove those hooks from its settings.json; the plugin replaces them.\n'
+          `     Remove those hooks from its ${installer.settingsFiles}; the plugin replaces them.\n`
       )
     );
+  }
+}
+
+/** Say so when the agent won't run the installed hooks until the user reviews them. */
+function warnUnreviewed(installer: PluginInstaller): void {
+  const unreviewed = installer.unreviewedHooks?.() ?? [];
+  if (unreviewed.length > 0 && installer.reviewHint) {
+    process.stdout.write(`${paint.amber('note')} ${installer.reviewHint}\n`);
   }
 }
 
@@ -75,6 +82,7 @@ function installOne(harness: Harness, installer: PluginInstaller): boolean {
         `Restart the ${harness.app ?? harness.label} desktop app, and any ${harness.bin} ` +
         'sessions already running, so they load it.\n'
     );
+    warnUnreviewed(installer);
   }
   return done;
 }
@@ -105,7 +113,7 @@ export function runUninstall(): number {
     for (const id of elsewhere) {
       process.stdout.write(
         `${paint.amber('note')} ${id} came from a marketplace and still records every session; ` +
-          `remove it with ${paint.bold(`${harness.bin} plugin uninstall ${id}`)}.\n`
+          `remove it with ${paint.bold(installer.removeCommand(id))}.\n`
       );
     }
   }
@@ -254,13 +262,14 @@ export async function setUpInstalls(options: { yes: boolean }): Promise<void> {
     const ready = refreshInstall(harness);
     const action = setupAction({
       ready,
-      agentOnPath: ready || binaryOnPath(harness.bin),
+      agentOnPath: ready || agentBin(harness) !== null,
       yes: options.yes,
       declined: isDeclined(harness.id),
       interactive,
     });
     if (action === 'ready') {
       warnStray(harness, installer);
+      warnUnreviewed(installer);
     } else if (action === 'no-agent') {
       process.stdout.write(
         paint.dim(`${harness.bin} isn't on your PATH, so there is no ${harness.label} to record.\n`)

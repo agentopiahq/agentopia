@@ -111,7 +111,19 @@ function withMeta(
  * new event is a one-line change here rather than a schema migration.
  */
 export function normalizeClaudeCode(record: RawRecord): AgentopiaEvent | null {
-  const event = toEvent(record);
+  return normalizeHookRecord(record, (r) => toolKindFor(r.tool));
+}
+
+/**
+ * The hook record shape Claude Code defined and Codex's hooks share (the same
+ * event names and fields), normalized with a harness's own tool kinds. The
+ * Codex adapter (`codex.ts`) reuses it for everything the two have in common.
+ */
+export function normalizeHookRecord(
+  record: RawRecord,
+  kindOf: (record: RawRecord) => ToolKind
+): AgentopiaEvent | null {
+  const event = toEvent(record, kindOf);
   if (!event) {
     return null;
   }
@@ -120,7 +132,10 @@ export function normalizeClaudeCode(record: RawRecord): AgentopiaEvent | null {
   return record.name ? withMeta(event, { sessionName: record.name }) : event;
 }
 
-function toEvent(record: RawRecord): AgentopiaEvent | null {
+function toEvent(
+  record: RawRecord,
+  kindOf: (record: RawRecord) => ToolKind
+): AgentopiaEvent | null {
   // `atype` means "the agent this hook fired inside", so it only labels a desk
   // when `aid` identifies that desk. A SessionStart in an --agent session is the
   // one case where it legitimately types the lead.
@@ -191,7 +206,7 @@ function toEvent(record: RawRecord): AgentopiaEvent | null {
         tool: {
           id: record.tuid,
           name: record.tool ?? 'unknown',
-          kind: toolKindFor(record.tool),
+          kind: kindOf(record),
           status,
           detail: record.detail,
         },
@@ -210,7 +225,7 @@ function toEvent(record: RawRecord): AgentopiaEvent | null {
         tool: {
           id: record.tuid,
           name: record.tool ?? 'unknown',
-          kind: toolKindFor(record.tool),
+          kind: kindOf(record),
           status: 'pending',
           detail: record.detail,
         },

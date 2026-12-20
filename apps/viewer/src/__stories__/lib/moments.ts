@@ -84,7 +84,23 @@ interface Run {
   to(t: number): OfficeFrame | null;
 }
 
-function startRun(moment: Moment, registry: ChoreographyRegistry, seed: number): Run {
+/**
+ * The frame as `harness` draws it: every agent in it (leads, helpers and
+ * residents alike) in that harness's look, so a moment can be seen with
+ * either agent. Without one, as the director reports it.
+ */
+function drawnAs(frame: OfficeFrame, harness: string | undefined): OfficeFrame {
+  return harness
+    ? { ...frame, actors: frame.actors.map((actor) => ({ ...actor, harness })) }
+    : frame;
+}
+
+function startRun(
+  moment: Moment,
+  registry: ChoreographyRegistry,
+  seed: number,
+  harness?: string
+): Run {
   const events = moment.events ?? [];
   const start = events[0]?.event.ts ?? EPOCH;
   const clock = manualClock(start);
@@ -106,11 +122,16 @@ function startRun(moment: Moment, registry: ChoreographyRegistry, seed: number):
         sim += STEP_MS;
         clock.set(start + sim);
         while (next < events.length && events[next].event.ts <= start + sim) {
-          director.ingest({ seq: next, event: events[next].event, bus: events[next].bus });
+          director.ingest({
+            seq: next,
+            event: events[next].event,
+            bus: events[next].bus,
+            harness: events[next].harness ?? harness,
+          });
           next += 1;
         }
         poke?.(director, sim, last);
-        frame = director.frame();
+        frame = drawnAs(director.frame(), harness);
         last = frame;
       }
       return frame;
@@ -119,9 +140,9 @@ function startRun(moment: Moment, registry: ChoreographyRegistry, seed: number):
 }
 
 /** The first run that shows the moment, and when and where it does. */
-function search(moment: Moment, registry: ChoreographyRegistry): Found | null {
+function search(moment: Moment, registry: ChoreographyRegistry, harness?: string): Found | null {
   for (const seed of moment.seeds ?? [7]) {
-    const run = startRun(moment, registry, seed);
+    const run = startRun(moment, registry, seed, harness);
     for (let t = 0; t <= SEARCH_MS; t += STEP_MS) {
       const frame = run.to(t);
       const focus = frame ? moment.find(frame) : null;
@@ -136,6 +157,8 @@ function search(moment: Moment, registry: ChoreographyRegistry): Found | null {
 export interface SheetOptions {
   moments: readonly Moment[];
   registry: ChoreographyRegistry;
+  /** Whose agents the office is drawn with (`codex`), every one of them; as the director says if left out. */
+  harness?: string;
   cols: number;
   /** A cell's size on the page, px. */
   cell: { w: number; h: number };
@@ -143,7 +166,7 @@ export interface SheetOptions {
 
 /** Mounts the grid. It cleans itself up once Storybook detaches it from the document. */
 export function mountMoments(options: SheetOptions): HTMLElement {
-  const { moments, registry, cols, cell } = options;
+  const { moments, registry, harness, cols, cell } = options;
   const host = document.createElement('div');
   host.style.cssText =
     `display:flex;flex-direction:column;gap:10px;width:fit-content;padding:16px;` +
@@ -175,7 +198,7 @@ export function mountMoments(options: SheetOptions): HTMLElement {
     figure.append(window_, caption);
     grid.append(figure);
 
-    const found = search(moment, registry);
+    const found = search(moment, registry, harness);
     if (!found) {
       window_.textContent = 'not seen in this run';
       continue;
@@ -191,12 +214,12 @@ export function mountMoments(options: SheetOptions): HTMLElement {
     renderers.push(renderer);
     const t0 = Math.max(0, found.at - (moment.before ?? 3000));
     const t1 = found.at + (moment.after ?? 7000);
-    let run = startRun(moment, registry, found.seed);
+    let run = startRun(moment, registry, found.seed, harness);
     let sim = 0;
     let holdUntil = 0;
     const aim = { x: found.focus.x + AIM.x, y: found.focus.y + AIM.y };
     const restart = (): void => {
-      run = startRun(moment, registry, found.seed);
+      run = startRun(moment, registry, found.seed, harness);
       run.to(t0);
       sim = t0;
       renderer.lookAt(aim, moment.zoom ?? ZOOM);

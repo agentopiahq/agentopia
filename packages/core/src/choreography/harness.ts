@@ -1,4 +1,5 @@
 import { claudeChoreography } from './claude';
+import { codexChoreography } from './codex';
 import { defaultChoreography } from './default';
 import { ChoreographyRegistry } from './types';
 
@@ -9,6 +10,7 @@ import { ChoreographyRegistry } from './types';
  */
 export const CHOREOGRAPHIES: Readonly<Record<string, ChoreographyRegistry>> = {
   claude: claudeChoreography,
+  codex: codexChoreography,
 };
 
 /** The registry for a harness, falling back to the shared default. */

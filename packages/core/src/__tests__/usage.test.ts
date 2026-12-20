@@ -155,7 +155,7 @@ describe('usageFromLine', () => {
 describe('claudeCodeUsage', () => {
   it('is the usage adapter for the claude harness', () => {
     expect(usageAdapterFor('claude')).toBe(claudeCodeUsage);
-    expect(usageAdapterFor('codex')).toBeNull();
+    expect(usageAdapterFor('gemini')).toBeNull();
     expect(claudeCodeUsage.modelLabel?.('claude-opus-5-5')).toBe('opus-5-5');
   });
 

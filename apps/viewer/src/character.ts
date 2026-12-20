@@ -1,12 +1,13 @@
 import { Actor, CYCLE_MS, GAIT, WALK_TILES_PER_SEC } from '@agentopia/core';
 import { CanvasSource, Container, Sprite, Texture } from 'pixi.js';
 
+import { CLOUD_BASE, CLOUD_FACE, CLOUD_NECK, CLOUD_TOP, cloudShape, drawHair } from './cloudHead';
 import { activityPose, drawProp } from './idlePose';
 import { C, S, SHADOW_DIR, INK as SHEET_INK, V2, V3, hull } from './kit/iso';
 import { MAT, SHEET, mix } from './kit/palette';
 import { ARMREST_Z, SEAT_TOP_Z } from './objects/chair';
 import { DESK_SEAT_GAP, DESK_STANCE, KEYBOARD, MONITOR_SCREEN } from './objects/desk';
-import { Tone, skinFor } from './skins';
+import { HeadKind, Tone, skinFor } from './skins';
 import { features, styled } from './styles/context';
 import { Sweater, knitBand, sweaterFor } from './sweater';
 import { activeTheme } from './theme';
@@ -145,6 +146,26 @@ const GRIN_HALF = 1.35;
 const GRIN_DEPTH = 1.25;
 const GRIN_TEETH = 0.55;
 /**
+ * Frustrated, >_<: each eye a chevron pointing in at the nose, this far out
+ * and this tall about the eye's centre, in a heavier line, over a short bar of
+ * a mouth. Codex's alone, after its design board.
+ */
+const SQUEEZE_OUT = 2.16;
+const SQUEEZE_IN = 0.36;
+const SQUEEZE_HALF = 1.62;
+const SQUEEZE_Y = -0.18;
+const SQUEEZE_LINE = 1.3;
+const BAR_HALF = 1.8;
+const BAR_H = 1.26;
+const BAR_DROP = 2.97;
+/**
+ * Rosy cheeks, for a skin that has them: out from each eye and down, and
+ * their radii. Squeezed lower and wider by a >_< face.
+ */
+const BLUSH = { out: 2.34, drop: 2.16, rx: 1.35, ry: 0.76 };
+const BLUSH_SQUEEZED = { out: 3.05, drop: 3.59, rx: 1.43, ry: 0.81 };
+const BLUSH_ALPHA = 0.8;
+/**
  * Uniform size of the features — eyes, mouth, lids and their spacing together,
  * *within* the head. For a bigger head, see `RAYS` and `CORE_R`.
  *
@@ -278,8 +299,8 @@ export interface Vec {
   y: number;
 }
 
-type Eyes = 'open' | 'wide' | 'closed' | 'droop' | 'narrow';
-type Mouth = 'grin' | 'smile' | 'flat' | 'frown' | 'open';
+type Eyes = 'open' | 'wide' | 'closed' | 'droop' | 'narrow' | 'squeeze';
+type Mouth = 'grin' | 'smile' | 'flat' | 'frown' | 'open' | 'bar';
 
 interface Look {
   eyes: Eyes;
@@ -1145,23 +1166,108 @@ const polar = (angle: number, radius: number): Vec => ({
   y: Math.sin(angle) * radius,
 });
 
-/**
- * The head and torso as overlapping shapes in body-local space: the core, a
- * round-ended ray per `RAYS`, and the torso under them. Laid down together by
- * `silhouette` they read as one figure with one outline.
- */
-function bodyShapes(): Path2D[] {
-  const shapes = [disc({ x: 0, y: 0 }, CORE_R), ...RAYS.map((_, i) => rayShape(i))];
-  shapes.push(torsoShape());
-  // A neck in all but name, no wider than the torso: fills the join between
-  // core and torso, so no pocket of floor can be enclosed there, while the
-  // round underside of the head still shows either side of it.
-  shapes.push(disc({ x: 0, y: TORSO_DROP * 0.55 }, TORSO_RX, TORSO_DROP * 0.55));
-  return shapes;
+/** Where a face goes on a head, and how big it is: in body-local space, against Claude's. */
+interface FaceFit {
+  /** How far the whole face is moved down from where Claude's sits. */
+  y: number;
+  /** The features' size, `FEATURE_SCALE` for Claude. */
+  scale: number;
+  /** Eye centres either side of the midline, in rig units. */
+  eyeX: number;
 }
 
-/** The torso alone, in body-local space. */
-function torsoShape(): Path2D {
+/** A head the one body can wear (`Skin.head`), and what goes with it. */
+interface Head {
+  /** The head as overlapping shapes in body-local space, joined to the torso as one silhouette. */
+  shapes: () => Path2D[];
+  /** How far above the body's origin it reaches: where the thought dots start. */
+  top: number;
+  face: FaceFit;
+  /**
+   * The head's edge where it comes down over the torso, for a sweater's neck
+   * to follow. Null for Claude: a ring round its core.
+   */
+  collar: (() => Path2D) | null;
+  /** How low it comes down over the torso: where a sweater's pattern starts. */
+  base: number;
+  /** A failure shows as >_< on it, rather than a droop and a frown. */
+  frets: boolean;
+  /** The neck it sits on, or null to sit straight on the torso. */
+  neck: Neck | null;
+}
+
+/**
+ * A neck narrower than the shoulders, under the head: its half-width, how far
+ * down its sides run straight, and the curve they flare out along to reach
+ * the shoulders at `out`. Body-local rig units.
+ */
+interface Neck {
+  rx: number;
+  to: number;
+  via: number;
+  out: number;
+}
+
+const HEADS: Record<HeadKind, Head> = {
+  rays: {
+    shapes: () => [
+      disc({ x: 0, y: 0 }, CORE_R),
+      ...RAYS.map((_, i) => rayShape(i)),
+      // A neck in all but name, no wider than the torso: fills the join between
+      // core and torso, so no pocket of floor can be enclosed there, while the
+      // round underside of the head still shows either side of it.
+      disc({ x: 0, y: TORSO_DROP * 0.55 }, TORSO_RX, TORSO_DROP * 0.55),
+    ],
+    top: BODY_R,
+    face: { y: 0, scale: FEATURE_SCALE, eyeX: EYE_X },
+    collar: null,
+    base: CORE_R + 0.55,
+    frets: false,
+    neck: null,
+  },
+  // Codex's: a cloud narrowing down onto a neck that flares into Claude's shoulders.
+  cloud: {
+    shapes: () => [cloudShape()],
+    top: CLOUD_TOP,
+    face: {
+      y: CLOUD_FACE.eyeY - CLOUD_FACE.scale * EYE_Y,
+      scale: CLOUD_FACE.scale,
+      eyeX: CLOUD_FACE.eyeX,
+    },
+    collar: cloudShape,
+    base: CLOUD_BASE,
+    frets: true,
+    neck: {
+      rx: TORSO_RX - CLOUD_NECK.slim,
+      to: CLOUD_NECK.to,
+      via: CLOUD_NECK.via,
+      out: CLOUD_NECK.out,
+    },
+  },
+};
+
+/**
+ * The face a look shows on a head: as posed, but a failure's droop and frown
+ * screwed up into >_< on a head that frets.
+ */
+function faceOf(look: Look, head: Head): Look {
+  return head.frets && look.eyes === 'droop' && look.mouth === 'frown'
+    ? { eyes: 'squeeze', mouth: 'bar' }
+    : look;
+}
+
+/**
+ * The head and torso as overlapping shapes in body-local space: the head's
+ * own (for Claude the core and a round-ended ray per `RAYS`), and the torso
+ * under them. Laid down together by `silhouette` they read as one figure with
+ * one outline.
+ */
+function bodyShapes(head: Head): Path2D[] {
+  return [...head.shapes(), torsoShape(head.neck)];
+}
+
+/** The torso alone, in body-local space, out of `neck` if it has one. */
+function torsoShape(neck: Neck | null): Path2D {
   const torso = new Path2D();
   const rx = TORSO_RX;
   const ry = TORSO_RY;
@@ -1173,18 +1279,32 @@ function torsoShape(): Path2D {
   const corner = TORSO_CORNER;
   const bx = TORSO_BASE_RX;
   torso.moveTo(0, cy - ry);
-  torso.quadraticCurveTo(-rx, cy - ry, -rx, cy - ry * 0.4);
+  if (neck) {
+    // Down the neck, then out along its flare to the shoulder.
+    torso.quadraticCurveTo(-neck.rx, cy - ry, -neck.rx, cy - ry + 0.7);
+    torso.lineTo(-neck.rx, neck.to);
+    torso.bezierCurveTo(-neck.rx, neck.via, -rx, neck.via, -rx, neck.out);
+  } else {
+    torso.quadraticCurveTo(-rx, cy - ry, -rx, cy - ry * 0.4);
+  }
   torso.lineTo(-bx, cy + ry - corner);
   torso.quadraticCurveTo(-bx, cy + ry, -bx + corner, cy + ry);
   torso.lineTo(bx - corner, cy + ry);
   torso.quadraticCurveTo(bx, cy + ry, bx, cy + ry - corner);
-  torso.lineTo(rx, cy - ry * 0.4);
-  torso.quadraticCurveTo(rx, cy - ry, 0, cy - ry);
+  if (neck) {
+    torso.lineTo(rx, neck.out);
+    torso.bezierCurveTo(rx, neck.via, neck.rx, neck.via, neck.rx, neck.to);
+    torso.lineTo(neck.rx, cy - ry + 0.7);
+    torso.quadraticCurveTo(neck.rx, cy - ry, 0, cy - ry);
+  } else {
+    torso.lineTo(rx, cy - ry * 0.4);
+    torso.quadraticCurveTo(rx, cy - ry, 0, cy - ry);
+  }
   torso.closePath();
   return torso;
 }
 
-/** Where a sweater's neck sits: a little clear of the head, all the way round under it. */
+/** Where a sweater's neck sits on Claude: a little clear of the head, all the way round under it. */
 const COLLAR_R = CORE_R + 0.55;
 
 /**
@@ -1194,15 +1314,45 @@ const COLLAR_R = CORE_R + 0.55;
  * still the body's own. The pattern sits toward the side the figure faces,
  * or square across its back.
  */
-function drawSweater(g: Ctx, sweater: Sweater, facing: 1 | -1, back: boolean, tone: Tone): void {
+function drawSweater(
+  g: Ctx,
+  sweater: Sweater,
+  facing: 1 | -1,
+  back: boolean,
+  tone: Tone,
+  head: Head
+): void {
   const top = TORSO_DROP - TORSO_RY;
   const base = TORSO_DROP + TORSO_RY;
+  // The neck follows the head: a ring a little clear of Claude's core, or a
+  // head's own edge, `down` lower.
+  const collar = head.collar?.() ?? null;
+  const neck = (down: number): Path2D => {
+    const path = new Path2D();
+    if (collar) {
+      path.addPath(collar, new DOMMatrix().translate(0, down));
+    } else {
+      path.arc(0, 0, COLLAR_R + down, 0, Math.PI * 2);
+    }
+    return path;
+  };
+  // Round the front only, where the neck shows: a ring's lower half, or the
+  // whole of a head's edge, which the torso's clip cuts to what is over it.
+  const rim = (down: number): void => {
+    if (collar) {
+      g.stroke(neck(down));
+    } else {
+      g.beginPath();
+      g.arc(0, 0, COLLAR_R + down, 0, Math.PI);
+      g.stroke();
+    }
+  };
   g.save();
-  g.clip(torsoShape(), 'nonzero');
-  // Everything of the torso outside the collar's ring.
+  g.clip(torsoShape(head.neck), 'nonzero');
+  // Everything of the torso outside the collar.
   const below = new Path2D();
   below.rect(-TORSO_RX - 1, top - 1, TORSO_RX * 2 + 2, base - top + 2);
-  below.arc(0, 0, COLLAR_R, 0, Math.PI * 2);
+  below.addPath(neck(0));
   g.fillStyle = sweater.body;
   g.fill(below, 'evenodd');
   g.save();
@@ -1213,7 +1363,7 @@ function drawSweater(g: Ctx, sweater: Sweater, facing: 1 | -1, back: boolean, to
     sweater,
     -TORSO_RX - 1,
     TORSO_RX + 1,
-    COLLAR_R + 1.35,
+    head.base + 1.35,
     base - hem - 0.55,
     back ? 0 : facing * 1.3
   );
@@ -1222,16 +1372,12 @@ function drawSweater(g: Ctx, sweater: Sweater, facing: 1 | -1, back: boolean, to
   g.fillRect(-TORSO_RX - 1, base - hem, TORSO_RX * 2 + 2, hem + 1);
   g.strokeStyle = sweater.trim;
   g.lineWidth = 1.5;
-  g.beginPath();
-  g.arc(0, 0, COLLAR_R + 0.35, 0, Math.PI);
-  g.stroke();
+  rim(0.35);
   g.restore();
   // The head's own edge, where it comes down over the collar.
   g.strokeStyle = tone.edge;
   g.lineWidth = LINE * 0.45;
-  g.beginPath();
-  g.arc(0, 0, COLLAR_R, 0, Math.PI);
-  g.stroke();
+  rim(0);
   g.beginPath();
   g.moveTo(-TORSO_RX - 1, base - hem);
   g.lineTo(TORSO_RX + 1, base - hem);
@@ -1491,26 +1637,61 @@ function armShapes(
  * sea urchin. The whole face stays inside the valley radius so no feature can
  * land in the gap between two rays.
  */
-function drawFace(g: Ctx, look: Look, facing: 1 | -1, tone: Tone): void {
+function drawFace(
+  g: Ctx,
+  look: Look,
+  facing: 1 | -1,
+  tone: Tone,
+  fit: FaceFit,
+  blush?: string
+): void {
   g.save();
-  g.scale(FEATURE_SCALE, FEATURE_SCALE);
-  const shift = facing * FACE_TURN;
+  g.translate(0, fit.y);
+  g.scale(fit.scale, fit.scale);
+  const shift = (facing * FACE_TURN) / fit.scale;
+  const eyeX = fit.eyeX / fit.scale;
   const eyes: readonly Vec[] = [
-    { x: shift - EYE_X, y: EYE_Y },
-    { x: shift + EYE_X, y: EYE_Y },
+    { x: shift - eyeX, y: EYE_Y },
+    { x: shift + eyeX, y: EYE_Y },
   ];
   const mouthY = EYE_Y + MOUTH_DROP;
   const ink = SHEET.ink;
-  g.fillStyle = ink;
-  g.strokeStyle = ink;
-  g.lineWidth = FACE_LINE;
-  g.lineCap = 'round';
 
   const oval = (x: number, y: number, rx: number, ry: number): void => {
     g.beginPath();
     g.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2);
   };
-  if (look.eyes === 'open' || look.eyes === 'wide') {
+  if (blush) {
+    const cheek = look.eyes === 'squeeze' ? BLUSH_SQUEEZED : BLUSH;
+    g.globalAlpha = BLUSH_ALPHA;
+    g.fillStyle = blush;
+    eyes.forEach((eye, i) => {
+      oval(eye.x + (i === 0 ? -1 : 1) * cheek.out, eye.y + cheek.drop, cheek.rx, cheek.ry);
+      g.fill();
+    });
+    g.globalAlpha = 1;
+  }
+  g.fillStyle = ink;
+  g.strokeStyle = ink;
+  g.lineWidth = FACE_LINE;
+  g.lineCap = 'round';
+
+  if (look.eyes === 'squeeze') {
+    // >_<: chevrons pointing in at the nose, screwed shut.
+    g.save();
+    g.lineWidth = SQUEEZE_LINE;
+    g.lineJoin = 'round';
+    eyes.forEach((eye, i) => {
+      const out = i === 0 ? -1 : 1;
+      g.beginPath();
+      const y = eye.y + SQUEEZE_Y;
+      g.moveTo(eye.x + out * SQUEEZE_OUT, y - SQUEEZE_HALF);
+      g.lineTo(eye.x - out * SQUEEZE_IN, y);
+      g.lineTo(eye.x + out * SQUEEZE_OUT, y + SQUEEZE_HALF);
+      g.stroke();
+    });
+    g.restore();
+  } else if (look.eyes === 'open' || look.eyes === 'wide') {
     const rx = look.eyes === 'wide' ? EYE_WIDE_RX : EYE_RX;
     const ry = look.eyes === 'wide' ? EYE_WIDE_RY : EYE_RY;
     for (const eye of eyes) {
@@ -1569,7 +1750,11 @@ function drawFace(g: Ctx, look: Look, facing: 1 | -1, tone: Tone): void {
   }
 
   g.beginPath();
-  if (look.mouth === 'open') {
+  if (look.mouth === 'bar') {
+    // Teeth gritted: a short, thick, round-ended bar.
+    g.roundRect(shift - BAR_HALF, EYE_Y + BAR_DROP - BAR_H / 2, BAR_HALF * 2, BAR_H, BAR_H / 2);
+    g.fill();
+  } else if (look.mouth === 'open') {
     // Outlined rather than solid, so it reads as an open mouth and not as a
     // third eye.
     oval(shift, mouthY, MOUTH_OPEN_RX, MOUTH_OPEN_RY);
@@ -1960,6 +2145,7 @@ export class AgentRig {
     // harness takes on its look the moment it does.
     const skin = skinFor(actor.harness);
     const tone = actor.state === 'slump' ? skin.slump : skin.body;
+    const head = HEADS[skin.head];
     // Dressed for the season, where the office is: a sweater over the torso, its sleeves down the arms.
     const sweater = activeTheme() === 'christmas' ? sweaterFor(actor.avatar ?? actor.id) : null;
     const g = styled(this.canvas.getContext('2d') as Ctx, { figure: true });
@@ -1981,7 +2167,7 @@ export class AgentRig {
     }
 
     if (pose.thought) {
-      drawThought(g, clock, pose.body.y - BODY_R);
+      drawThought(g, clock, pose.body.y - head.top);
     }
     if (pose.wheel) {
       drawWheel(g, pose.wheel, tone);
@@ -2010,7 +2196,7 @@ export class AgentRig {
       ...(pose.wheel ? [knot(pose, pose.wheel.at)] : legShapes(hipCorners(pose), pose.feet)),
       ...behind.flat(),
     ];
-    const body = bodyShapes();
+    const body = bodyShapes(head);
     const toBody = (): void => {
       g.translate(pose.body.x, pose.body.y);
       g.rotate(pose.tilt);
@@ -2044,10 +2230,15 @@ export class AgentRig {
     toBody();
     flatFill(g, body, tone);
     if (sweater) {
-      drawSweater(g, sweater, actor.facing, pose.back, tone);
+      drawSweater(g, sweater, actor.facing, pose.back, tone, head);
+    }
+    // The hair swirls on the front of the head, so seen from behind there is none.
+    if (skin.hair && !pose.back) {
+      drawHair(g, skin.hair, actor.facing, body[0]);
     }
     if (!pose.back) {
-      features(g, () => drawFace(g, pose.look, actor.facing, tone));
+      const look = faceOf(pose.look, head);
+      features(g, () => drawFace(g, look, actor.facing, tone, head.face, skin.blush));
       drawFront(g, pose, actor.facing, tone, sweater?.body);
     }
     g.restore();

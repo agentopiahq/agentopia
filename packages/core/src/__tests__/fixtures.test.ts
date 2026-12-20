@@ -23,7 +23,7 @@ describe('fixtures stay valid', () => {
   const names = readdirSync(FIXTURES).filter((name) => name.endsWith('.jsonl'));
 
   it('covers every fixture in this directory', () => {
-    expect(names).toHaveLength(6);
+    expect(names).toHaveLength(7);
   });
 
   it.each(names.map((name) => [name]))('%s parses fully and starts with a header', (name) => {
