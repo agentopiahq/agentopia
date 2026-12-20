@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { mkdir, readFile, readdir, rename, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
+import { CacheVersion } from '../cacheVersion';
 import { agentopiaHome } from '../paths';
 import { FollowedPlace } from './follow';
 
@@ -125,7 +126,7 @@ export type UsageTranscriptRow = [number, number, number, number, string, number
 
 /** `usage/<harness>-<YYYY-MM>.json`: one harness's usage in one month, every string kept once in `strings` and named by its index. */
 export interface UsageMonthFile {
-  schema: number;
+  schema: CacheVersion;
   harness: string;
   strings: string[];
   transcripts: UsageTranscriptRow[];

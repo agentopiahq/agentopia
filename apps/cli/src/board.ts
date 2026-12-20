@@ -16,6 +16,7 @@ import { Stats } from 'node:fs';
 import { mkdir, readFile, readdir, rename, stat, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
+import { CacheVersion } from './cacheVersion';
 import { ArchiveSource, ClaudeDesktopArchive } from './desktopArchive';
 import { harnessFor } from './harness';
 import { agentopiaHome, busPath, sessionsDir } from './paths';
@@ -86,14 +87,14 @@ const BOARD_SCHEMA = 2;
 
 /** `board/<YYYY-MM>.json`: the buses first recorded in one month, by id. */
 export interface BoardMonthFile {
-  schema: number;
+  schema: CacheVersion;
   version: string;
   buses: Record<string, BoardCachedBus>;
 }
 
 /** `board/archives.json`: each harness's app archive, as its source keeps it (Claude's: `[path, { mtimeMs, sessions, archived }]` per desktop record). */
 export interface BoardArchivesFile {
-  schema: number;
+  schema: CacheVersion;
   version: string;
   archives: Record<string, unknown>;
 }
@@ -127,7 +128,7 @@ const isCached = (v: unknown): v is BoardCachedBus => {
 };
 
 /** Parsed, if it is one of this version's; null if missing, damaged or another version's. */
-async function readKept<T extends { schema: number; version: string }>(
+async function readKept<T extends { schema: CacheVersion; version: string }>(
   path: string
 ): Promise<T | null> {
   try {

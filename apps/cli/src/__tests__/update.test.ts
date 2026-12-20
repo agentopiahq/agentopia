@@ -369,9 +369,28 @@ describe('Updater', () => {
     const { fetch } = fakeRegistry('0.4.0');
     await updater(fetch).check(0);
     const kept = JSON.parse(readFileSync(join(root, 'cache', 'update.json'), 'utf8')) as {
+      schema: number;
       latest: { version: string };
     };
+    expect(kept.schema).toBe(1);
     expect(kept.latest.version).toBe('0.4.0');
+  });
+
+  it.each([
+    ['a file from before versions as version 1', undefined, 1],
+    ['a file of another version as none', 2, 2],
+  ])('reads %s', async (_name, schema, asks) => {
+    const { fetch, calls } = fakeRegistry('0.4.0');
+    const u = updater(fetch);
+    await u.check(0);
+    const path = join(root, 'cache', 'update.json');
+    const { schema: _kept, ...rest } = JSON.parse(readFileSync(path, 'utf8')) as Record<
+      string,
+      unknown
+    >;
+    writeFileSync(path, JSON.stringify(schema === undefined ? rest : { ...rest, schema }));
+    await u.check(1);
+    expect(calls).toHaveLength(asks);
   });
 
   it('reads a cache it cannot parse as no cache', async () => {

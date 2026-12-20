@@ -1,5 +1,5 @@
 import { priceIn } from '@agentopia/core';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -72,6 +72,7 @@ describe('ModelsDevPrices', () => {
     expect(priceIn(table, 'claude-3-opus')?.input).toBe(15);
 
     const kept = JSON.parse(readFileSync(join(dir, 'models.dev.json'), 'utf8'));
+    expect(kept.schema).toBe(1);
     expect(Object.keys(kept.providers)).toEqual(['anthropic']);
 
     await p.refresh(1000 + MODELS_DEV_TTL_MS - 1);
@@ -115,6 +116,22 @@ describe('ModelsDevPrices', () => {
     await later.refresh(1000 + 2 * MODELS_DEV_TTL_MS);
     expect(later.source()).toEqual({ source: 'models.dev', at: 1000 });
     expect(priceIn(later.tableFor('claude')!, 'claude-opus-5-5')?.input).toBe(3);
+  });
+
+  it.each([
+    ['a copy from before versions', undefined, { source: 'models.dev', at: 1000 }],
+    ['not a copy of another version', 2, { source: 'bundled' }],
+  ])('starts from %s', async (_name, schema, source) => {
+    await prices().refresh(1000);
+    const path = join(dir, 'models.dev.json');
+    const { schema: _kept, ...rest } = JSON.parse(readFileSync(path, 'utf8')) as Record<
+      string,
+      unknown
+    >;
+    writeFileSync(path, JSON.stringify(schema === undefined ? rest : { ...rest, schema }));
+    const later = prices(down);
+    await later.refresh(1000 + 2 * MODELS_DEV_TTL_MS);
+    expect(later.source()).toEqual(source);
   });
 
   it('waits an hour before trying again after a failed fetch', async () => {

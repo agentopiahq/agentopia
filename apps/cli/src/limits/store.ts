@@ -2,6 +2,7 @@ import { LimitsHistory, emptyLimitsHistory } from '@agentopia/core';
 import { mkdir, readFile, readdir, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
+import { CacheVersion } from '../cacheVersion';
 import { agentopiaHome } from '../paths';
 
 /**
@@ -17,7 +18,7 @@ export const LIMITS_SCHEMA = 1;
 
 /** `limits/<harness>-<account>.json`: one account's plan limits, by window and reset. */
 export interface StoredLimits {
-  schema: number;
+  schema: CacheVersion;
   backfilled?: boolean;
   history: LimitsHistory;
 }
