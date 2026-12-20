@@ -7,10 +7,12 @@ import { extname, join, normalize } from 'node:path';
 import { BoardSource, RecordedBoard } from './board';
 import { ContextSource, OfficeContext } from './context';
 import { StopFollowing, followFile } from './follow';
-import { Harness, contextReaders, harnessFor, usageReaders } from './harness';
+import { Harness, contextReaders, harnessFor, limitsReaders, usageReaders } from './harness';
+import { ACTIVE_FOR_MS, LimitsSource, OfficeLimits } from './limits';
 import { busPath } from './paths';
 import {
   SessionSummary,
+  lastEventByHarness,
   latestHarnessSession,
   listSessions,
   liveSessions,
@@ -78,6 +80,11 @@ export interface OfficeServerOptions {
    * directory unless told otherwise, or nowhere (`null`, a 404).
    */
   board?: BoardSource | null;
+  /**
+   * Plan limits for the projection screen, asked of each agent; null serves
+   * none. Left out, the agents are asked as usual.
+   */
+  limits?: LimitsSource | null;
   /**
    * Start adding up usage and the board as soon as the server is up, so the
    * office's first look at them finds them ready (or nearly).
@@ -283,9 +290,28 @@ function handle(
   usage: UsageSource | null,
   context: ContextSource | null,
   board: BoardSource | null,
+  limits: LimitsSource | null,
   bundle: ViewerBundle | null
 ): void {
   const url = new URL(req.url ?? '/', 'http://localhost');
+
+  if (url.pathname === '/api/limits') {
+    if (!limits) {
+      sendJson(res, 404, { error: 'no limits source' });
+      return;
+    }
+    limits.start();
+    // A POST asks the agents now (no more than once a minute each); a GET says what is known.
+    if (req.method === 'POST') {
+      limits.refresh(url.searchParams.get('harness') ?? undefined).then(
+        (report) => sendJson(res, 200, report),
+        () => sendJson(res, 500, { error: 'could not read limits' })
+      );
+      return;
+    }
+    sendJson(res, 200, limits.report(Date.now()));
+    return;
+  }
 
   if (url.pathname === '/api/board') {
     if (!board) {
@@ -390,6 +416,16 @@ function defaultUsage(): OfficeUsage {
   );
 }
 
+/**
+ * Every harness's plan-limits reader, asked at start and then every ten
+ * minutes while that harness is sending hook events.
+ */
+function defaultLimits(): OfficeLimits {
+  return new OfficeLimits(limitsReaders(), {
+    lastEvent: (harness) => lastEventByHarness(Date.now(), ACTIVE_FOR_MS).get(harness) ?? null,
+  });
+}
+
 /** Every harness's context reader, each bus read on the harness session it is on now. */
 function defaultContext(options: OfficeServerOptions): OfficeContext {
   return new OfficeContext(contextReaders(), (bus) => {
@@ -414,6 +450,11 @@ export function startOfficeServer(options: OfficeServerOptions): Promise<Running
   const usage = options.usage === undefined ? defaultUsage() : options.usage;
   const context = options.context === undefined ? defaultContext(options) : options.context;
   const board = options.board === undefined ? new RecordedBoard() : options.board;
+  const limits = options.limits === undefined ? defaultLimits() : options.limits;
+  // The agents are asked once the office is up (a warm floor) or first asked for its limits.
+  if (options.warm) {
+    limits?.start();
+  }
   // Read once, so the server keeps serving its own viewer through an upgrade.
   const bundle = ViewerBundle.load(options.viewerDist);
   if (options.warm) {
@@ -425,7 +466,7 @@ export function startOfficeServer(options: OfficeServerOptions): Promise<Running
   const attempt = (port: number, remaining: number): Promise<RunningServer> =>
     new Promise((resolve, reject) => {
       const server = createServer((req, res) =>
-        handle(req, res, options, usage, context, board, bundle)
+        handle(req, res, options, usage, context, board, limits, bundle)
       );
       server.once('error', (err: Error & { code?: string }) => {
         if (err.code === 'EADDRINUSE' && remaining > 0 && port !== 0) {
@@ -441,6 +482,7 @@ export function startOfficeServer(options: OfficeServerOptions): Promise<Running
           port: bound,
           url: `http://${host === '127.0.0.1' ? 'localhost' : host}:${bound}`,
           close: () => {
+            limits?.close();
             server.close();
             // An open office tab holds its SSE socket forever; without this
             // the wrapper never returns to the shell after the agent exits.

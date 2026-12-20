@@ -281,3 +281,39 @@ export function latestHarnessSession(path: string, window = 256 * 1024): string 
     closeSync(fd);
   }
 }
+
+/** Each bus's harness, once read: a bus never changes harness. */
+const busHarnesses = new Map<string, string>();
+
+/**
+ * When each harness last wrote a hook event: the newest bus it recorded,
+ * looking only at buses written within `windowMs` (a stat for the rest).
+ */
+export function lastEventByHarness(now = Date.now(), windowMs: number): Map<string, number> {
+  const last = new Map<string, number>();
+  const root = sessionsDir();
+  if (!existsSync(root)) {
+    return last;
+  }
+  for (const id of readdirSync(root)) {
+    let at: number;
+    try {
+      at = statSync(busPath(id)).mtimeMs;
+    } catch {
+      continue;
+    }
+    if (now - at > windowMs) {
+      continue;
+    }
+    let harness = busHarnesses.get(id);
+    if (!harness) {
+      harness = readSessionSummary(id)?.harness;
+      if (!harness) {
+        continue;
+      }
+      busHarnesses.set(id, harness);
+    }
+    last.set(harness, Math.max(last.get(harness) ?? 0, at));
+  }
+  return last;
+}

@@ -5,6 +5,7 @@ import { join } from 'node:path';
 
 import { ClaudeCodeContext, CodexContext, ContextReader } from './context';
 import { ClaudeCodeInstaller, CodexInstaller, PluginInstaller, runAgent } from './install';
+import { ClaudeLimits, CodexLimits, LimitsReader } from './limits';
 import { ClaudeCodeUsage, CodexUsage, UsageReader } from './usage';
 
 /**
@@ -49,6 +50,12 @@ export interface Harness {
    */
   installer?(): PluginInstaller;
   /**
+   * A reader for its plan's limits (how much of the week, or the session,
+   * the subscription has left), for the projection screen. Left out, the
+   * screen has no tab for it.
+   */
+  limits?(): LimitsReader;
+  /**
    * Not out yet: left out of every command (install, `start`'s setup,
    * `agentopia <agent>`, doctor, the usage board and the monitors) unless
    * `AGENTOPIA_PREVIEW` names it. Its buses are still read and drawn.
@@ -69,6 +76,7 @@ export const CLAUDE_CODE: Harness = {
   usage: () => new ClaudeCodeUsage(),
   context: () => new ClaudeCodeContext(),
   installer: () => new ClaudeCodeInstaller(CLAUDE_PLUGIN),
+  limits: () => new ClaudeLimits(() => agentBin(CLAUDE_CODE)),
 };
 
 const CODEX_PLUGIN = { manifest: '.codex-plugin/plugin.json', hooks: 'hooks/hooks.json' };
@@ -116,6 +124,7 @@ export const CODEX: Harness = {
   context: () => new CodexContext(),
   installer: () =>
     new CodexInstaller(CODEX_PLUGIN, (args) => runAgent(agentBin(CODEX) ?? 'codex', args)),
+  limits: () => new CodexLimits(() => agentBin(CODEX)),
   // Not released yet: AGENTOPIA_PREVIEW=codex turns it on.
   preview: true,
 };
@@ -183,6 +192,15 @@ export function usageReaders(env: Env = process.env): UsageReader[] {
 /** A context reader for every harness that is on and has one. */
 export function contextReaders(env: Env = process.env): ContextReader[] {
   return enabledHarnesses(env).flatMap((h) => (h.context ? [h.context()] : []));
+}
+
+/** A plan-limits reader for every harness that is on and has one, with the harness's name. */
+export function limitsReaders(
+  env: Env = process.env
+): Array<{ reader: LimitsReader; label: string }> {
+  return enabledHarnesses(env).flatMap((h) =>
+    h.limits ? [{ reader: h.limits(), label: h.label }] : []
+  );
 }
 
 /** An installer for every harness that is on and has one. */
