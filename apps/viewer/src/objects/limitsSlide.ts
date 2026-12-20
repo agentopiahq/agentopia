@@ -2,6 +2,7 @@ import { INK, Iso, V3 } from '../kit/iso';
 import { MAT, SHEET } from '../kit/palette';
 import { LimitsScreen, LimitsScreenState, ScreenWindow } from '../limits';
 import { plain } from '../styles/context';
+import { tally } from './tally';
 import { PieceState } from './types';
 import { marker } from './wall';
 
@@ -12,7 +13,8 @@ import { marker } from './wall';
  * refreshed, then a bar per window (the five-hour session where the plan has
  * one, the week for every model, a model's own week), each labelled by the
  * plan's own window and split by what it was used on, with a tick where the
- * window is now.
+ * window is now. While an agent is being asked, the boards' tally doodle
+ * (`tally.ts`) counts on the slide, at `step` of its loop.
  */
 
 /** The screen as authored, for a screen drawn with no limits (the objects story). */
@@ -140,7 +142,8 @@ export function limitsSlide(
   hx: number,
   z0: number,
   z1: number,
-  state: LimitsScreenState
+  state: LimitsScreenState,
+  step = 7
 ): void {
   const y = 0.017;
   const x0 = -hx + 0.16;
@@ -149,9 +152,17 @@ export function limitsSlide(
     // A soft glow where the light lands.
     k.fill(quad(x0 - 0.06, x1 + 0.06, z0 + 0.04, z1 - 0.04, y), '#fff3c4', 0.3);
     const yy = y + 0.001;
+    // The tally, `h` tall, centred on x = 0 with its foot at `z`.
+    const counting = (z: number, h: number): void => tally(k, -0.39 * h, z, yy, h, step, BLUE);
     if (typeof state !== 'object') {
-      const words = state === 'reading' ? 'asking your agents…' : 'no plan usage here';
-      marker(k, [0, (z0 + z1) / 2], yy, words, 0.12, SHEET.lead, 'center');
+      const mid = (z0 + z1) / 2;
+      if (state === 'reading') {
+        // Counting by hand, stroke by stroke, until the first report lands.
+        marker(k, [0, mid + 0.22], yy, 'asking your agents…', 0.12, SHEET.lead, 'center');
+        counting(mid - 0.34, 0.4);
+      } else {
+        marker(k, [0, mid], yy, 'no plan usage here', 0.12, SHEET.lead, 'center');
+      }
       return;
     }
     const top = z1 - 0.2;
@@ -160,16 +171,15 @@ export function limitsSlide(
     } else {
       marker(k, [x0, top], yy, state.label, 0.1, SHEET.ink);
     }
-    // When it was last read, or that it is being read now.
-    marker(
-      k,
-      [x1, top],
-      yy,
-      state.reading ? 'refreshing…' : state.refreshed,
-      0.075,
-      SHEET.lead,
-      'right'
-    );
+    // When it was last read, or that it is being read now, a small tally counting beside it.
+    if (state.reading && state.windows.length === 0) {
+      // Nothing read yet: the big tally below says it, so the corner keeps quiet.
+    } else if (state.reading) {
+      marker(k, [x1 - 0.14, top], yy, 'refreshing…', 0.075, SHEET.lead, 'right');
+      tally(k, x1 - 0.09, top - 0.05, yy, 0.11, step, BLUE);
+    } else {
+      marker(k, [x1, top], yy, state.refreshed, 0.075, SHEET.lead, 'right');
+    }
     const title = top - 0.3;
     marker(k, [x0, title], yy, 'Plan usage', 0.16, BLUE);
     if (state.plan) {
@@ -185,7 +195,13 @@ export function limitsSlide(
       BLUE
     );
     if (state.windows.length === 0) {
-      marker(k, [0, (z0 + title) / 2], yy, state.empty ?? '', 0.1, SHEET.lead, 'center');
+      const mid = (z0 + title) / 2;
+      if (state.reading) {
+        marker(k, [0, mid + 0.2], yy, state.empty ?? '', 0.1, SHEET.lead, 'center');
+        counting(mid - 0.3, 0.34);
+      } else {
+        marker(k, [0, mid], yy, state.empty ?? '', 0.1, SHEET.lead, 'center');
+      }
       return;
     }
     const shown = state.windows.slice(0, 3);

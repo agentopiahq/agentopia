@@ -95,20 +95,25 @@ describe('limitsScreenOf', () => {
     expect(pickTab(report, picked)).toBe(tab);
   });
 
-  it('says when an agent gave nothing', () => {
-    const screen = limitsScreenOf(
-      {
-        generatedAt: NOW,
-        harnesses: [
-          { harness: 'codex', label: 'Codex', history: null, reading: false, checkedAt: NOW },
-        ],
-      },
-      null,
-      NOW,
-      ZONE
-    );
-    expect(typeof screen === 'object' && screen.empty).toBe('Codex did not say');
-  });
+  it.each([
+    ['gave nothing', false, NOW, 'Codex did not say', false],
+    ['is being asked', true, NOW, 'asking Codex…', true],
+    ['is not asked yet', false, null, 'asking Codex…', true],
+  ])(
+    'says when an agent %s, and counts while it is asked',
+    (_, reading, checkedAt, empty, counts) => {
+      const screen = limitsScreenOf(
+        {
+          generatedAt: NOW,
+          harnesses: [{ harness: 'codex', label: 'Codex', history: null, reading, checkedAt }],
+        },
+        null,
+        NOW,
+        ZONE
+      );
+      expect(typeof screen === 'object' && [screen.empty, screen.reading]).toEqual([empty, counts]);
+    }
+  );
 
   it('keeps a year of weeks in the made-up history', () => {
     const periods = report.harnesses[0].history?.periods ?? [];

@@ -199,7 +199,8 @@ export function limitsScreenOf(
     plan: planName(h.history?.plan ?? h.history?.latest?.plan),
     windows,
     refreshed: refreshedText(readAt, now, zone),
-    reading: h.reading,
+    // Not yet asked is as good as being asked: the office asks as soon as it is watched.
+    reading: h.reading || h.checkedAt === null,
     ...(empty ? { empty } : {}),
   };
 }

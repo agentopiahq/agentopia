@@ -1292,7 +1292,17 @@ export class CartoonRenderer {
         this.showLimits();
       },
       onRefresh: async (harness) => {
-        const report = await this.onRefreshLimits?.(harness);
+        // The answer waits on the agent: the screen counts meanwhile, as the server's own reads do.
+        const was = this.limitsReport;
+        if (was) {
+          this.setLimits({
+            ...was,
+            harnesses: was.harnesses.map((h) =>
+              h.harness === harness ? { ...h, reading: true } : h
+            ),
+          });
+        }
+        const report = (await this.onRefreshLimits?.(harness)) ?? was;
         if (report) {
           this.setLimits(report);
         }
@@ -1720,7 +1730,8 @@ export class CartoonRenderer {
       return { ...state, sky: this.sky };
     }
     if (piece.name === 'projectionScreen' && this.limits !== undefined) {
-      return { ...state, limits: this.limits };
+      const loading = this.limitsReading() ? { loading: this.loadingStep } : {};
+      return { ...state, limits: this.limits, ...loading };
     }
     if (piece.name === 'usageBoard' && this.usage !== undefined) {
       const progress = this.usageProgress;
@@ -3144,6 +3155,12 @@ export class CartoonRenderer {
     this.markScreens();
   }
 
+  /** Whether the screen is waiting on an agent: its tally counts meanwhile. */
+  private limitsReading(): boolean {
+    const limits = this.limits;
+    return limits === 'reading' || (typeof limits === 'object' && limits.reading);
+  }
+
   private markScreens(): void {
     for (const baked of this.standing) {
       if (baked.piece.name === 'projectionScreen') {
@@ -3158,7 +3175,8 @@ export class CartoonRenderer {
    */
   private stepLoading(now: number, moved: Set<string>): void {
     const usage = this.usage === 'reading';
-    if (!usage && !this.sessionsReading) {
+    const limits = this.limitsReading();
+    if (!usage && !this.sessionsReading && !limits) {
       return;
     }
     const step = tallyStep(now);
@@ -3168,7 +3186,11 @@ export class CartoonRenderer {
     this.loadingStep = step;
     for (const baked of [...this.standing, ...this.mounted]) {
       const name = baked.piece.name;
-      if ((usage && name === 'usageBoard') || (this.sessionsReading && name === 'mobileBoard')) {
+      if (
+        (usage && name === 'usageBoard') ||
+        (this.sessionsReading && name === 'mobileBoard') ||
+        (limits && name === 'projectionScreen')
+      ) {
         moved.add(baked.key);
       }
     }

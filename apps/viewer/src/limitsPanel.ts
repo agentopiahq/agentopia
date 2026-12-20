@@ -289,20 +289,40 @@ export class LimitsPanel {
     const windows = screenWindows(h, now);
     const top = this.body.scrollTop;
     const parts: HTMLElement[] = [];
-    if (windows.length === 0) {
+    const asking = h.reading || h.checkedAt === null || this.refreshing;
+    if (windows.length === 0 && asking) {
+      const doodle = loadingDoodle(`Asking ${h.label} for its plan usage…`, MAT.cobalt.d);
+      doodle.style.margin = '18px 0 28px';
+      parts.push(doodle);
+    } else if (windows.length === 0) {
       const p = document.createElement('p');
       css(p, `font:400 20px/1.4 ${HAND};color:${SHEET.lead};margin:8px 0 18px;`);
-      p.textContent =
-        h.reading || h.checkedAt === null
-          ? `Asking ${h.label}…`
-          : `${h.label} did not say how much of its plan is used. It may not be installed here, or not signed in to a plan.`;
+      p.textContent = `${h.label} did not say how much of its plan is used. It may not be installed here, or not signed in to a plan.`;
       parts.push(p);
     } else {
+      if (asking) {
+        parts.push(this.stillAsking(h.label));
+      }
       parts.push(this.windowsNow(windows));
     }
     parts.push(this.history(h, now));
     this.body.replaceChildren(...parts);
     this.body.scrollTop = top;
+  }
+
+  /** A strip over the cards while the agent is asked again: the boards' doodle, counting. */
+  private stillAsking(label: string): HTMLElement {
+    const box = document.createElement('div');
+    css(
+      box,
+      'display:flex;align-items:center;gap:18px;margin:0 0 14px;padding:10px 16px;' +
+        `background:#fffdf4;border:1px dashed ${SHEET.lead};`
+    );
+    const words = document.createElement('div');
+    css(words, `font:400 18px/1.4 ${HAND};color:${SHEET.ink};`);
+    words.textContent = `Asking ${label} for the latest: these are from its last reading.`;
+    box.append(loadingDoodle('', MAT.cobalt.d, 30), words);
+    return box;
   }
 
   /** The current period: a card per window. */

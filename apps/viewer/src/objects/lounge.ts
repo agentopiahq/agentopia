@@ -4,6 +4,7 @@ import { SEAT_Z } from './chair';
 import { limitsSlide, limitsStateOf } from './limitsSlide';
 import { AVATAR } from './scale';
 import { OfficeObject, box3, frac } from './types';
+import { loadingStep } from './wall';
 
 /**
  * The lounge and the huddle corner: a sofa, an armchair, a bean bag beside a
@@ -549,7 +550,7 @@ export const projectionScreen: OfficeObject = {
               if (z1 - z0 > 0.1) {
                 k.shape(white, k.grade(white, [0, 1, 0], '#fbfbf8'), INK.hair);
                 if (up > 0.9) {
-                  limitsSlide(k, hx, z0, z1 - 0.06, limitsStateOf(state));
+                  limitsSlide(k, hx, z0, z1 - 0.06, limitsStateOf(state), loadingStep(state));
                 }
               }
             },
