@@ -158,10 +158,10 @@ export function limitsSlide(
       const mid = (z0 + z1) / 2;
       if (state === 'reading') {
         // Counting by hand, stroke by stroke, until the first report lands.
-        marker(k, [0, mid + 0.22], yy, 'reading plan usage…', 0.12, SHEET.lead, 'center');
+        marker(k, [0, mid + 0.22], yy, 'Reading plan usage…', 0.12, SHEET.lead, 'center');
         counting(mid - 0.34, 0.4);
       } else {
-        marker(k, [0, mid], yy, 'no plan usage here', 0.12, SHEET.lead, 'center');
+        marker(k, [0, mid], yy, 'No plan usage here', 0.12, SHEET.lead, 'center');
       }
       return;
     }
@@ -175,7 +175,7 @@ export function limitsSlide(
     if (state.reading && state.windows.length === 0) {
       // Nothing read yet: the big tally below says it, so the corner keeps quiet.
     } else if (state.reading) {
-      marker(k, [x1 - 0.14, top], yy, 'refreshing…', 0.075, SHEET.lead, 'right');
+      marker(k, [x1 - 0.14, top], yy, 'Refreshing…', 0.075, SHEET.lead, 'right');
       tally(k, x1 - 0.09, top - 0.05, yy, 0.11, step, BLUE);
     } else {
       marker(k, [x1, top], yy, state.refreshed, 0.075, SHEET.lead, 'right');
