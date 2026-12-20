@@ -2232,7 +2232,8 @@ export class AgentRig {
     if (sweater) {
       drawSweater(g, sweater, actor.facing, pose.back, tone, head);
     }
-    if (skin.hair) {
+    // The hair swirls on the front of the head, so seen from behind there is none.
+    if (skin.hair && !pose.back) {
       drawHair(g, skin.hair, actor.facing, body[0]);
     }
     if (!pose.back) {
