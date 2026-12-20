@@ -114,7 +114,7 @@ function checkInstall(bin: string, installer: PluginInstaller, pluginDir: string
       check(
         `${installer.harness} settings hooks`,
         false,
-        `${stray.length} events also run the emitter from settings.json, so they record twice`
+        `${stray.length} events also run the emitter from ${installer.settingsFiles}, so they record twice`
       )
     );
   }

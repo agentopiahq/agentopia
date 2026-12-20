@@ -61,6 +61,14 @@ export function codexPluginTables(toml: string): Map<string, boolean> {
  */
 export class CodexInstaller implements PluginInstaller {
   readonly harness = 'codex';
+  readonly settingsFiles = 'hooks.json or config.toml';
+  readonly afterInstall =
+    "Codex runs a plugin's hooks only once you trust them: open /hooks in Codex " +
+    "(Settings > Hooks in the app) and trust agentopia's, and again after each update.";
+
+  removeCommand(id: string): string {
+    return `codex plugin remove ${id}`;
+  }
 
   constructor(
     private readonly plugin: { manifest: string; hooks: string },

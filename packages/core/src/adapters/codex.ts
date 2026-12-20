@@ -55,7 +55,14 @@ const SEARCH_COMMANDS = new Set(['rg', 'grep', 'egrep', 'find', 'fd', 'ls', 'tre
  * anything else (a build, a test run, git) is the shell at work.
  */
 export function commandKind(command: string | undefined): ToolKind {
-  const words = (command ?? '').trim().split(/\s+/);
+  // A leading `cd <dir> &&` and `NAME=value` settings say nothing of the command itself.
+  const words = (command ?? '')
+    .trim()
+    .replace(/^cd\s+\S+\s*&&\s*/, '')
+    .split(/\s+/);
+  while (words.length > 1 && /^[A-Za-z_][A-Za-z0-9_]*=/.test(words[0] ?? '')) {
+    words.shift();
+  }
   const first = words[0]?.replace(/^.*\//, '') ?? '';
   if (READ_COMMANDS.has(first) && !(first === 'sed' && words.includes('-i'))) {
     return 'read';
@@ -75,7 +82,8 @@ export function codexToolKind(record: RawRecord): ToolKind {
   return kind === 'execute' ? commandKind(record.detail) : kind;
 }
 
-export function normalizeCodex(record: RawRecord): AgentopiaEvent | null {
+export function normalizeCodex(raw: RawRecord): AgentopiaEvent | null {
+  const record = raw.tool ? { ...raw, tool: codexToolName(raw.tool) } : raw;
   switch (record.ev) {
     // Stopped mid-turn by the user: the turn is over.
     case 'Interrupt':

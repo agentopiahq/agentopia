@@ -42,6 +42,11 @@ export type AgentRunner = (args: string[]) => { ok: boolean; output: string };
  */
 export class ClaudeCodeInstaller implements PluginInstaller {
   readonly harness = 'claude';
+  readonly settingsFiles = 'settings.json';
+
+  removeCommand(id: string): string {
+    return `claude plugin uninstall ${id}`;
+  }
 
   constructor(
     private readonly plugin: { manifest: string; hooks: string },

@@ -27,6 +27,12 @@ export interface PluginInstaller {
   uninstall(): Step[];
   /** The version a fresh stage would stamp, to tell whether a refresh is due. */
   desiredVersion(pluginDir: string, nodePath: string): string;
+  /** The agent's own command that removes an installed plugin, by id. */
+  removeCommand(id: string): string;
+  /** The agent's own files that `strayHooks` reads, as a user would name them. */
+  readonly settingsFiles: string;
+  /** What the user still has to do once it is installed, if anything. */
+  readonly afterInstall?: string;
 }
 
 export interface InstallState {

@@ -32,7 +32,7 @@ function warnStray(harness: Harness, installer: PluginInstaller): void {
         `note ${harness.label} also has agentopia installed as ${state.elsewhere.join(', ')}, ` +
           'so every event would be recorded twice.\n' +
           `     Keep one: ${paint.bold('agentopia uninstall')}, or ` +
-          `${paint.bold(`${harness.bin} plugin uninstall ${state.elsewhere[0]}`)}.\n`
+          `${paint.bold(installer.removeCommand(state.elsewhere[0]!))}.\n`
       )
     );
   }
@@ -42,7 +42,7 @@ function warnStray(harness: Harness, installer: PluginInstaller): void {
       paint.amber(
         `note ${harness.label}'s own settings also run agentopia's emitter on ${stray.length} ` +
           `events (${stray.join(', ')}), so every event would be recorded twice.\n` +
-          '     Remove those hooks from its settings.json; the plugin replaces them.\n'
+          `     Remove those hooks from its ${installer.settingsFiles}; the plugin replaces them.\n`
       )
     );
   }
@@ -74,6 +74,9 @@ function installOne(harness: Harness, installer: PluginInstaller): boolean {
         `Restart the ${harness.app ?? harness.label} desktop app, and any ${harness.bin} ` +
         'sessions already running, so they load it.\n'
     );
+    if (installer.afterInstall) {
+      process.stdout.write(`${paint.amber('note')} ${installer.afterInstall}\n`);
+    }
   }
   return done;
 }
@@ -104,7 +107,7 @@ export function runUninstall(): number {
     for (const id of elsewhere) {
       process.stdout.write(
         `${paint.amber('note')} ${id} came from a marketplace and still records every session; ` +
-          `remove it with ${paint.bold(`${harness.bin} plugin uninstall ${id}`)}.\n`
+          `remove it with ${paint.bold(installer.removeCommand(id))}.\n`
       );
     }
   }
