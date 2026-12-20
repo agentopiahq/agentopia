@@ -19,7 +19,7 @@ describe('trimPrices', () => {
   });
 
   it('keeps the harnesses’ providers by default', () => {
-    expect(Object.keys(trimPrices(api) ?? {})).toEqual(['anthropic']);
+    expect(Object.keys(trimPrices(api) ?? {})).toEqual(['anthropic', 'openai']);
   });
 
   it.each([
