@@ -1,7 +1,7 @@
 import { Actor, CYCLE_MS, GAIT, WALK_TILES_PER_SEC } from '@agentopia/core';
 import { CanvasSource, Container, Sprite, Texture } from 'pixi.js';
 
-import { CLOUD_BASE, CLOUD_BUILD, CLOUD_FACE, CLOUD_TOP, cloudShape, drawHair } from './cloudHead';
+import { CLOUD_BASE, CLOUD_FACE, CLOUD_NECK, CLOUD_TOP, cloudShape, drawHair } from './cloudHead';
 import { activityPose, drawProp } from './idlePose';
 import { C, S, SHADOW_DIR, INK as SHEET_INK, V2, V3, hull } from './kit/iso';
 import { MAT, SHEET, mix } from './kit/palette';
@@ -1192,106 +1192,20 @@ interface Head {
   base: number;
   /** A failure shows as >_< on it, rather than a droop and a frown. */
   frets: boolean;
-  /** The body it sits on. */
-  build: Build;
+  /** The neck it sits on, or null to sit straight on the torso. */
+  neck: Neck | null;
 }
 
 /**
- * A body's build: Claude's, or a slimmer one. Only the torso's width changes;
- * the arms and legs are Claude's own, moved in to stay on it.
+ * A neck narrower than the shoulders, under the head: its half-width, how far
+ * down its sides run straight, and the curve they flare out along to reach
+ * the shoulders at `out`. Body-local rig units.
  */
-interface Build {
-  /** The torso's half-width at the shoulders, and at the base. */
+interface Neck {
   rx: number;
-  baseRx: number;
-  /**
-   * A neck narrower than the shoulders, under the head: its half-width, how
-   * far down its sides run straight, and the curve they flare out along to
-   * reach the shoulders at `out`. Null, the torso domes straight up into the head.
-   */
-  neck: { rx: number; to: number; via: number; out: number } | null;
-  /** How far in from Claude's the arms and the legs leave the torso. */
-  armIn: number;
-  legIn: number;
-  /**
-   * How much bigger than Claude the whole figure is drawn, about the soles of
-   * its feet (or its seat, sitting). Its outlines stay Claude's weight.
-   */
-  grow: number;
-}
-
-const CLAUDE_BUILD: Build = {
-  rx: TORSO_RX,
-  baseRx: TORSO_BASE_RX,
-  neck: null,
-  armIn: 0,
-  legIn: 0,
-  grow: 1,
-};
-
-const SLIM_BUILD: Build = {
-  rx: TORSO_RX - CLOUD_BUILD.slim,
-  baseRx: TORSO_BASE_RX - CLOUD_BUILD.baseSlim,
-  neck: {
-    rx: TORSO_RX - CLOUD_BUILD.neck.slim,
-    to: CLOUD_BUILD.neck.to,
-    via: CLOUD_BUILD.neck.via,
-    out: CLOUD_BUILD.neck.out,
-  },
-  armIn: CLOUD_BUILD.slim,
-  legIn: CLOUD_BUILD.baseSlim,
-  grow: CLOUD_BUILD.grow,
-};
-
-/** Where the soles of the feet meet the floor, standing. */
-const SOLE_Y = GROUND_Y + FOOT_RY * 0.8;
-
-/**
- * Where a figure drawn bigger than Claude grows from: the soles of its feet
- * standing, the seat under it sitting, so it stays on the floor or the chair.
- */
-function growFrom(sit: number): number {
-  const k = Math.min(1, Math.max(0, sit));
-  const e = k * k * (3 - 2 * k);
-  const seat = SIT_Y + TORSO_DROP + TORSO_RY;
-  return SOLE_Y + (seat - SOLE_Y) * e;
-}
-
-/** How much `strokeWeight` thins every line set on a context: 1, none. */
-interface Weight {
-  thin: number;
-}
-
-const WEIGHTS = new WeakMap<Ctx, Weight>();
-
-/**
- * Every line width set on `g` divided by the returned weight's `thin`, so a
- * figure drawn bigger can keep Claude's outline weight. Set up once per
- * context; set `thin` back to 1 for what should grow with the figure.
- */
-function strokeWeight(g: Ctx): Weight {
-  const known = WEIGHTS.get(g);
-  if (known) {
-    return known;
-  }
-  const weight = { thin: 1 };
-  WEIGHTS.set(g, weight);
-  const inner =
-    Object.getOwnPropertyDescriptor(g, 'lineWidth') ??
-    Object.getOwnPropertyDescriptor(Object.getPrototypeOf(g), 'lineWidth');
-  if (inner?.get && inner.set) {
-    const { get, set } = inner;
-    Object.defineProperty(g, 'lineWidth', {
-      configurable: true,
-      get(): number {
-        return (get.call(this) as number) * weight.thin;
-      },
-      set(v: number) {
-        set.call(this, v / weight.thin);
-      },
-    });
-  }
-  return weight;
+  to: number;
+  via: number;
+  out: number;
 }
 
 const HEADS: Record<HeadKind, Head> = {
@@ -1309,9 +1223,9 @@ const HEADS: Record<HeadKind, Head> = {
     collar: null,
     base: CORE_R + 0.55,
     frets: false,
-    build: CLAUDE_BUILD,
+    neck: null,
   },
-  // Codex's: a cloud narrowing down onto a slim neck and a slimmer torso.
+  // Codex's: a cloud narrowing down onto a neck that flares into Claude's shoulders.
   cloud: {
     shapes: () => [cloudShape()],
     top: CLOUD_TOP,
@@ -1323,7 +1237,12 @@ const HEADS: Record<HeadKind, Head> = {
     collar: cloudShape,
     base: CLOUD_BASE,
     frets: true,
-    build: SLIM_BUILD,
+    neck: {
+      rx: TORSO_RX - CLOUD_NECK.slim,
+      to: CLOUD_NECK.to,
+      via: CLOUD_NECK.via,
+      out: CLOUD_NECK.out,
+    },
   },
 };
 
@@ -1344,13 +1263,13 @@ function faceOf(look: Look, head: Head): Look {
  * one outline.
  */
 function bodyShapes(head: Head): Path2D[] {
-  return [...head.shapes(), torsoShape(head.build)];
+  return [...head.shapes(), torsoShape(head.neck)];
 }
 
-/** The torso alone, in body-local space. */
-function torsoShape(build: Build): Path2D {
+/** The torso alone, in body-local space, out of `neck` if it has one. */
+function torsoShape(neck: Neck | null): Path2D {
   const torso = new Path2D();
-  const rx = build.rx;
+  const rx = TORSO_RX;
   const ry = TORSO_RY;
   const cy = TORSO_DROP;
   // A slim rounded block, a touch wider at the shoulders than at the base:
@@ -1358,37 +1277,29 @@ function torsoShape(build: Build): Path2D {
   // belly bulging out at the bottom, which made the figure read as fat. Wound anticlockwise like every other
   // shape, so the shapes clip as one union.
   const corner = TORSO_CORNER;
-  const bx = build.baseRx;
-  const neck = build.neck;
-  // Down one side from the top: over the shoulder, or down a neck and out.
-  const shoulder = (side: -1 | 1): void => {
-    if (neck) {
-      torso.quadraticCurveTo(side * neck.rx, cy - ry, side * neck.rx, cy - ry + 0.7);
-      torso.lineTo(side * neck.rx, neck.to);
-      torso.bezierCurveTo(side * neck.rx, neck.via, side * rx, neck.via, side * rx, neck.out);
-    } else {
-      torso.quadraticCurveTo(side * rx, cy - ry, side * rx, cy - ry * 0.4);
-    }
-  };
-  // Up the other side, the same way back.
-  const shoulderUp = (side: -1 | 1): void => {
-    if (neck) {
-      torso.lineTo(side * rx, neck.out);
-      torso.bezierCurveTo(side * rx, neck.via, side * neck.rx, neck.via, side * neck.rx, neck.to);
-      torso.lineTo(side * neck.rx, cy - ry + 0.7);
-      torso.quadraticCurveTo(side * neck.rx, cy - ry, 0, cy - ry);
-    } else {
-      torso.lineTo(side * rx, cy - ry * 0.4);
-      torso.quadraticCurveTo(side * rx, cy - ry, 0, cy - ry);
-    }
-  };
+  const bx = TORSO_BASE_RX;
   torso.moveTo(0, cy - ry);
-  shoulder(-1);
+  if (neck) {
+    // Down the neck, then out along its flare to the shoulder.
+    torso.quadraticCurveTo(-neck.rx, cy - ry, -neck.rx, cy - ry + 0.7);
+    torso.lineTo(-neck.rx, neck.to);
+    torso.bezierCurveTo(-neck.rx, neck.via, -rx, neck.via, -rx, neck.out);
+  } else {
+    torso.quadraticCurveTo(-rx, cy - ry, -rx, cy - ry * 0.4);
+  }
   torso.lineTo(-bx, cy + ry - corner);
   torso.quadraticCurveTo(-bx, cy + ry, -bx + corner, cy + ry);
   torso.lineTo(bx - corner, cy + ry);
   torso.quadraticCurveTo(bx, cy + ry, bx, cy + ry - corner);
-  shoulderUp(1);
+  if (neck) {
+    torso.lineTo(rx, neck.out);
+    torso.bezierCurveTo(rx, neck.via, neck.rx, neck.via, neck.rx, neck.to);
+    torso.lineTo(neck.rx, cy - ry + 0.7);
+    torso.quadraticCurveTo(neck.rx, cy - ry, 0, cy - ry);
+  } else {
+    torso.lineTo(rx, cy - ry * 0.4);
+    torso.quadraticCurveTo(rx, cy - ry, 0, cy - ry);
+  }
   torso.closePath();
   return torso;
 }
@@ -1437,7 +1348,7 @@ function drawSweater(
     }
   };
   g.save();
-  g.clip(torsoShape(head.build), 'nonzero');
+  g.clip(torsoShape(head.neck), 'nonzero');
   // Everything of the torso outside the collar.
   const below = new Path2D();
   below.rect(-TORSO_RX - 1, top - 1, TORSO_RX * 2 + 2, base - top + 2);
@@ -1619,39 +1530,15 @@ const disc = (at: Vec, rx: number, ry = rx): Path2D => {
 };
 
 /**
- * A pose, posed for Claude, on a build: each arm moved in with its shoulder
- * and each leg with its hip, so the limbs keep Claude's size and shape. A
- * prop held in both hands stays put, mittens and all.
- */
-function fitBuild(pose: Pose, build: Build): Pose {
-  if (build.armIn === 0 && build.legIn === 0) {
-    return pose;
-  }
-  const moved = (at: Vec, i: number, by: number): Vec => ({
-    x: at.x - (i === 0 ? -1 : 1) * by,
-    y: at.y,
-  });
-  return {
-    ...pose,
-    hands: pose.held
-      ? pose.hands
-      : [moved(pose.hands[0], 0, build.armIn), moved(pose.hands[1], 1, build.armIn)],
-    feet: pose.wheel
-      ? pose.feet
-      : [moved(pose.feet[0], 0, build.legIn), moved(pose.feet[1], 1, build.legIn)],
-  };
-}
-
-/**
  * The torso's two bottom corners in rig space, through the same tilt and
  * squash the body is drawn with: where each leg's outer edge has to meet it.
  */
-function hipCorners(pose: Pose, build: Build): [Vec, Vec] {
+function hipCorners(pose: Pose): [Vec, Vec] {
   const sx = 1 / Math.sqrt(pose.squash);
   const cos = Math.cos(pose.tilt);
   const sin = Math.sin(pose.tilt);
   return [-1, 1].map((side) => {
-    const x = side * build.baseRx * sx;
+    const x = side * TORSO_BASE_RX * sx;
     const y = (TORSO_DROP + TORSO_RY) * pose.squash;
     return { x: pose.body.x + x * cos - y * sin, y: pose.body.y + x * sin + y * cos };
   }) as [Vec, Vec];
@@ -1685,8 +1572,8 @@ function legTop(corner: Vec, ankle: Vec, side: -1 | 1): Vec {
 }
 
 /** Flat out, both stubs gathered into one, tapering from the torso's base to the wheel's hub. */
-function knot(pose: Pose, hub: Vec, build: Build): Path2D {
-  const [l, r] = hipCorners(pose, build);
+function knot(pose: Pose, hub: Vec): Path2D {
+  const [l, r] = hipCorners(pose);
   const top = { x: (l.x + r.x) / 2, y: (l.y + r.y) / 2 - 1.5 };
   return taperedLimb(top, hub, 0, LEG_W * 1.5, LEG_W * 0.75);
 }
@@ -1955,14 +1842,7 @@ const FOLDER = { m: '#e8c47a', edge: '#8e6236' };
  * over the face and body: a tablet or a folder in its mittens, a hand at the
  * mouth. Never seen from behind, where the body hides it all.
  */
-function drawFront(
-  g: Ctx,
-  pose: Pose,
-  facing: 1 | -1,
-  tone: Tone,
-  build: Build,
-  sleeve = tone.m
-): void {
+function drawFront(g: Ctx, pose: Pose, facing: 1 | -1, tone: Tone, sleeve = tone.m): void {
   if (pose.back) {
     return;
   }
@@ -2029,7 +1909,7 @@ function drawFront(
     const shift = facing * FACE_TURN * FEATURE_SCALE;
     const mouthY = (EYE_Y + MOUTH_DROP) * FEATURE_SCALE;
     const hand = { x: shift + facing * 0.5, y: mouthY + 3 };
-    const elbow = { x: facing * (build.rx - 0.6), y: TORSO_DROP + 1.2 };
+    const elbow = { x: facing * (TORSO_RX - 0.6), y: TORSO_DROP + 1.2 };
     const arm = taperedLimb(elbow, hand, -facing * 0.6, ARM_W0, ARM_W1);
     g.strokeStyle = tone.edge;
     g.lineWidth = CONTOUR * 2;
@@ -2266,7 +2146,6 @@ export class AgentRig {
     const skin = skinFor(actor.harness);
     const tone = actor.state === 'slump' ? skin.slump : skin.body;
     const head = HEADS[skin.head];
-    pose = fitBuild(pose, head.build);
     // Dressed for the season, where the office is: a sweater over the torso, its sleeves down the arms.
     const sweater = activeTheme() === 'christmas' ? sweaterFor(actor.avatar ?? actor.id) : null;
     const g = styled(this.canvas.getContext('2d') as Ctx, { figure: true });
@@ -2287,21 +2166,8 @@ export class AgentRig {
       g.globalAlpha = 1;
     }
 
-    // Drawn bigger than Claude, the figure keeps Claude's outline weight; its
-    // face and hair grow with it.
-    const weight = strokeWeight(g);
-    const grow = head.build.grow;
-    const root = growFrom(sit);
-    // Thought dots are Claude's size whatever the figure's, off the top of its head.
     if (pose.thought) {
-      weight.thin = 1;
-      drawThought(g, clock, root + (pose.body.y - head.top - root) * grow);
-    }
-    weight.thin = grow;
-    if (grow !== 1) {
-      g.translate(0, root);
-      g.scale(grow, grow);
-      g.translate(0, -root);
+      drawThought(g, clock, pose.body.y - head.top);
     }
     if (pose.wheel) {
       drawWheel(g, pose.wheel, tone);
@@ -2316,7 +2182,7 @@ export class AgentRig {
 
     const shoulder = (side: -1 | 1): Vec => {
       const at = shoulderOf(pose.body, side, pose.squash);
-      return { x: at.x - side * head.build.armIn, y: at.y - pose.shoulderLift };
+      return { x: at.x, y: at.y - pose.shoulderLift };
     };
     const arms = armShapes([shoulder(-1), shoulder(1)], pose.hands, pose.point);
     // An arm's first shape is the arm itself, which a sweater sleeves; the rest are its mitten.
@@ -2327,9 +2193,7 @@ export class AgentRig {
     // that is only over it lower down is in it too, for its shoulder end.
     const behind = arms.filter((_, i) => !pose.over[i] || pose.overBelow !== null);
     const limbs = [
-      ...(pose.wheel
-        ? [knot(pose, pose.wheel.at, head.build)]
-        : legShapes(hipCorners(pose, head.build), pose.feet)),
+      ...(pose.wheel ? [knot(pose, pose.wheel.at)] : legShapes(hipCorners(pose), pose.feet)),
       ...behind.flat(),
     ];
     const body = bodyShapes(head);
@@ -2368,17 +2232,14 @@ export class AgentRig {
     if (sweater) {
       drawSweater(g, sweater, actor.facing, pose.back, tone, head);
     }
-    weight.thin = 1;
     if (skin.hair) {
       drawHair(g, skin.hair, actor.facing, body[0]);
     }
     if (!pose.back) {
       const look = faceOf(pose.look, head);
       features(g, () => drawFace(g, look, actor.facing, tone, head.face, skin.blush));
-      weight.thin = grow;
-      drawFront(g, pose, actor.facing, tone, head.build, sweater?.body);
+      drawFront(g, pose, actor.facing, tone, sweater?.body);
     }
-    weight.thin = grow;
     g.restore();
     // The arms nearer you than the body, over it: outlined in their own
     // right, as the hand under the chin is.
