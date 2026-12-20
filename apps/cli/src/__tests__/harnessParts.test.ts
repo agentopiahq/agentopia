@@ -8,11 +8,11 @@ import { CHOREOGRAPHIES, EVENT_ADAPTERS, USAGE_ADAPTERS } from '@agentopia/core'
 import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
-import { HARNESSES, harnessIds } from '../harness';
+import { HARNESSES } from '../harness';
 
 const PLUGINS = resolve(__dirname, '../../../../plugins');
 
-describe.each(harnessIds())('harness %s', (id) => {
+describe.each(Object.keys(HARNESSES))('harness %s', (id) => {
   const harness = HARNESSES[id]!;
 
   it('normalizes with its event adapter in core', () => {

@@ -69,6 +69,14 @@ export type UsageFact =
 export interface UsageLineContext {
   /** The subagent type, when the whole file is one subagent's. */
   agent?: string;
+  /**
+   * The model and working directory the file last named, for a harness that
+   * names them once per turn rather than on every usage line (Codex). Its
+   * adapter keeps them here as it reads, so the reader must hand the same
+   * context to every read of the same file.
+   */
+  model?: string;
+  cwd?: string;
 }
 
 /**

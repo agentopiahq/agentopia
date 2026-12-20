@@ -1,3 +1,5 @@
+import { normalizeCodex } from '../adapters/codex';
+import { RawRecord } from '../bus';
 import { ACKS, TALK_MS, THANKS } from '../choreography';
 import { manualClock, seededRng } from '../clock';
 import { CYCLE_MS } from '../cycles';
@@ -557,6 +559,25 @@ describe('Director turn end', () => {
     expect(desk(frame)?.phase).toBe('waiting_on_user');
     expect(desk(frame)?.screen).toBeUndefined();
     expect(director.office().sessions[DEFAULT_BUS].workers[LEAD_WORKER].tools).toEqual({});
+  });
+
+  it('stops typing when a Codex turn is interrupted mid-command', () => {
+    const { clock, director } = setup();
+    const record = (ev: string, over: Partial<RawRecord> = {}): SequencedEvent => ({
+      seq: seq++,
+      harness: 'codex',
+      event: normalizeCodex({ ts: 1000, ev, sid: 's1', ...over } as RawRecord)!,
+    });
+    director.ingest(record('PreToolUse', { tool: 'Bash', tuid: 'exec-1', detail: 'yarn test' }));
+    run(director, clock, 2400);
+    const interrupt = record('Interrupt', { ts: 3400 });
+    expect(interrupt.event).toMatchObject({ kind: 'turn.stop', meta: { interrupted: true } });
+    director.ingest(interrupt);
+
+    const { typingMs, states } = afterStop(director, clock);
+    expect(typingMs).toBeLessThanOrEqual(CYCLE_MS.typing + 50);
+    expect(states.slice(1)).not.toContain('working');
+    expect(desk(director.frame())?.phase).toBe('waiting_on_user');
   });
 
   it('still types for the dwell minimum when the turn ends right after the call', () => {

@@ -134,8 +134,8 @@ describe('fixtures through the director', () => {
     expect(last.actors.map((a) => a.worker)).toEqual([LEAD_WORKER]);
   });
 
-  it('07-interrupted-and-denied: the lead stops typing a call that never reports back', () => {
-    const events = loadEvents('07-interrupted-and-denied.jsonl');
+  it('08-interrupted-and-denied: the lead stops typing a call that never reports back', () => {
+    const events = loadEvents('08-interrupted-and-denied.jsonl');
     const times = (kind: string) =>
       events.filter(({ event }) => event.kind === kind).map(({ event }) => event.ts);
     const stops = times('turn.stop');
@@ -146,7 +146,7 @@ describe('fixtures through the director', () => {
     const settle = MIN_WORK_MS + CYCLE_MS.typing + 600;
     const typing: number[] = [];
     let sawTyping = false;
-    const last = replay('07-interrupted-and-denied.jsonl', (frame) => {
+    const last = replay('08-interrupted-and-denied.jsonl', (frame) => {
       const lead = frame.actors.find((a) => a.worker === LEAD_WORKER);
       if (lead?.state !== 'working') {
         return;

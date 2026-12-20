@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process';
 
 import { paint } from '../format';
-import { Harness } from '../harness';
+import { Harness, agentBin } from '../harness';
 import { busPath, findViewerDist, pluginDirFor } from '../paths';
 import { RunningServer, startOfficeServer } from '../server';
 import { runningServer } from '../serverRecord';
@@ -64,7 +64,7 @@ export async function runHarness(harness: Harness, userArgs: string[]): Promise<
   }
 
   return new Promise((resolve) => {
-    const child = spawn(harness.bin, args, {
+    const child = spawn(agentBin(harness) ?? harness.bin, args, {
       stdio: 'inherit',
       env: {
         ...process.env,

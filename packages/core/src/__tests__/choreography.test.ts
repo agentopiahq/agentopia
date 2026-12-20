@@ -14,6 +14,7 @@ import {
   briefFor,
   choreographyFor,
   claudeChoreography,
+  codexChoreography,
   defaultChoreography,
   reportFor,
 } from '../choreography';
@@ -428,7 +429,8 @@ describe('defaultChoreography', () => {
 describe('choreographyFor', () => {
   it.each([
     ['claude', claudeChoreography],
-    ['codex', defaultChoreography],
+    ['codex', codexChoreography],
+    ['gemini', defaultChoreography],
     [undefined, defaultChoreography],
   ])('resolves %p', (harness, expected) => {
     expect(choreographyFor(harness)).toBe(expected);

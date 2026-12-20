@@ -23,7 +23,7 @@ describe('fixtures stay valid', () => {
   const names = readdirSync(FIXTURES).filter((name) => name.endsWith('.jsonl'));
 
   it('covers every fixture in this directory', () => {
-    expect(names).toHaveLength(7);
+    expect(names).toHaveLength(8);
   });
 
   it.each(names.map((name) => [name]))('%s parses fully and starts with a header', (name) => {
@@ -163,9 +163,9 @@ describe('05-approval-and-failure', () => {
   });
 });
 
-describe('07-interrupted-and-denied', () => {
+describe('08-interrupted-and-denied', () => {
   it('leaves nothing running once each turn is over', () => {
-    const { events, state } = replay('07-interrupted-and-denied.jsonl');
+    const { events, state } = replay('08-interrupted-and-denied.jsonl');
     const kinds = events.map(({ event }) => event.kind);
 
     // Neither Bash call ever reports back: one was interrupted, one denied.

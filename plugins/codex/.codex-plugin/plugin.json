@@ -1,0 +1,25 @@
+{
+  "name": "agentopia",
+  "version": "0.8.0",
+  "description": "We believe making things should feel like joy, not a race. As AI agents take on more of the work, we should get to enjoy the show. Agentopia turns each agent session into a desk in a cozy open-plan office in the browser. Each lead agent types away at its own desk, and its subagents join it as helpers. Their monitors pile up as the context fills, and a click shows the breakdown. When the agent needs your OK, it walks over and asks. A whiteboard on the wall tallies the tokens spent. Everything stays local. Pour a coffee and watch the office work.",
+  "author": {
+    "name": "Starfish Software LLC",
+    "email": "contact@agentopia.town",
+    "url": "https://www.agentopia.town"
+  },
+  "homepage": "https://www.agentopia.town",
+  "repository": "https://github.com/agentopiahq/agentopia",
+  "license": "MIT",
+  "keywords": ["visualization", "office", "animation", "hooks", "sessions", "subagents"],
+  "interface": {
+    "displayName": "Agentopia",
+    "shortDescription": "Watch your agents work in a cozy office",
+    "longDescription": "We believe making things should feel like joy, not a race. As AI agents take on more of the work, we should get to enjoy the show. Agentopia turns each agent session into a desk in a cozy open-plan office in the browser. Each lead agent types away at its own desk, and its subagents join it as helpers. Their monitors pile up as the context fills, and a click shows the breakdown. When the agent needs your OK, it walks over and asks. A whiteboard on the wall tallies the tokens spent. Everything stays local. Pour a coffee and watch the office work.",
+    "developerName": "Starfish Software LLC",
+    "category": "Productivity",
+    "websiteURL": "https://www.agentopia.town",
+    "privacyPolicyURL": "https://www.agentopia.town/privacy",
+    "termsOfServiceURL": "https://www.agentopia.town/terms",
+    "logo": "./.codex-plugin/icon.png"
+  }
+}

@@ -177,7 +177,11 @@ describe('Claude Code usage', () => {
 
   it('is the usage reader the claude harness brings', () => {
     expect(harnessFor('claude')?.usage?.()).toBeInstanceOf(ClaudeCodeUsage);
-    expect(usageReaders().map((r) => r.harness)).toEqual(['claude']);
+    expect(usageReaders({}).map((r) => r.harness)).toEqual(['claude']);
+    expect(usageReaders({ AGENTOPIA_PREVIEW: 'codex' }).map((r) => r.harness)).toEqual([
+      'claude',
+      'codex',
+    ]);
   });
 });
 

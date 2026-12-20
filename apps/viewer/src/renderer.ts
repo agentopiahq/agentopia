@@ -30,6 +30,7 @@ import {
 import {
   BoardContent,
   DEFAULT_BOARD,
+  isoWeek,
   normalizeBoard,
   sampleSessionBoard,
   sessionBoardKey,
@@ -1047,6 +1048,8 @@ export class CartoonRenderer {
   /** Each desk's task chair, as its separately sorted parts. */
   private deskChairs: Baked[][] = [];
   private clockMinute = -1;
+  /** The ISO week, for the session board's sprint number. */
+  private boardWeek = 0;
   /** The step of real time the sky outside was last drawn at (see `SKY_STEP_MS`). */
   private skyStep = -1;
   /** The sky clock's change count the sky was last drawn at: a change by hand redraws it at once. */
@@ -1674,7 +1677,14 @@ export class CartoonRenderer {
             ...(this.sessionsProgress === null ? {} : { progress: this.sessionsProgress }),
           }
         : {};
-      return { ...state, inkImage: this.inkImages.get(key), sessions: this.sessions, ...loading };
+      const week = this.boardWeek > 0 ? { week: this.boardWeek } : {};
+      return {
+        ...state,
+        inkImage: this.inkImages.get(key),
+        sessions: this.sessions,
+        ...week,
+        ...loading,
+      };
     }
     if (piece.name === 'clock') {
       return { ...state, minutes: this.clockMinute };
@@ -2539,6 +2549,15 @@ export class CartoonRenderer {
       for (const baked of this.mounted) {
         if (baked.piece.name === 'clock') {
           moved.add(baked.key);
+        }
+      }
+      const week = isoWeek(now);
+      if (week !== this.boardWeek) {
+        this.boardWeek = week;
+        for (const baked of this.standing) {
+          if (baked.piece.name === 'mobileBoard') {
+            this.dirty.add(baked.key);
+          }
         }
       }
     }

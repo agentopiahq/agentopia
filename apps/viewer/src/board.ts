@@ -65,11 +65,40 @@ export const INK_H = 400;
 
 /** The board the office starts with. */
 export const DEFAULT_BOARD: BoardContent = {
-  title: 'Sessions',
+  title: 'Sprint',
   tag: 'ship it!',
   chart: true,
   ink: null,
 };
+
+const DAY_MS = 86_400_000;
+
+/**
+ * The ISO 8601 week of a moment's local date: weeks start on Monday, and a
+ * week belongs to the year its Thursday falls in, so the first days of
+ * January can be week 52 or 53 and the last days of December week 1.
+ */
+export function isoWeek(ms: number): number {
+  const date = new Date(ms);
+  const monday0 = (date.getDay() + 6) % 7;
+  const thursday = new Date(date.getFullYear(), date.getMonth(), date.getDate() - monday0 + 3);
+  const jan1 = new Date(thursday.getFullYear(), 0, 1);
+  // Rounded: a clock change makes a local day 23 or 25 hours long.
+  const dayOfYear = Math.round((thursday.getTime() - jan1.getTime()) / DAY_MS);
+  return Math.floor(dayOfYear / 7) + 1;
+}
+
+const SPRINT = /^(\s*sprint)(\s*#?\s*)(\d*)\s*$/i;
+
+/** A `Sprint` title (`Sprint 14`, `sprint #3`) numbered by the week; any other title as written. */
+export function boardTitle(title: string, week: number): string {
+  const sprint = SPRINT.exec(title);
+  if (!sprint) {
+    return title;
+  }
+  const [, word, gap] = sprint;
+  return `${word}${gap || ' '}${week}`;
+}
 
 /** The column the chart sits at the foot of. */
 export const CHART_COLUMN = SESSION_STAGES.indexOf('idle');
