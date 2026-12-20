@@ -48,6 +48,12 @@ export interface Harness {
    * the agent and its desktop app. Left out, only `agentopia <agent>` records.
    */
   installer?(): PluginInstaller;
+  /**
+   * Not out yet: left out of every command (install, `start`'s setup,
+   * `agentopia <agent>`, doctor, the usage board and the monitors) unless
+   * `AGENTOPIA_PREVIEW` names it. Its buses are still read and drawn.
+   */
+  preview?: boolean;
 }
 
 const CLAUDE_PLUGIN = { manifest: '.claude-plugin/plugin.json', hooks: 'hooks/hooks.json' };
@@ -110,6 +116,8 @@ export const CODEX: Harness = {
   context: () => new CodexContext(),
   installer: () =>
     new CodexInstaller(CODEX_PLUGIN, (args) => runAgent(agentBin(CODEX) ?? 'codex', args)),
+  // Not released yet: AGENTOPIA_PREVIEW=codex turns it on.
+  preview: true,
 };
 
 export const HARNESSES: Record<string, Harness> = {
@@ -136,27 +144,52 @@ export function agentBin(harness: Harness): string | null {
   return harness.binPaths?.().find((path) => existsSync(path)) ?? null;
 }
 
+/** Any harness by id, out or not: what reads a bus it recorded. */
 export function harnessFor(id: string): Harness | null {
   return HARNESSES[id] ?? null;
 }
 
-export function harnessIds(): string[] {
-  return Object.keys(HARNESSES);
+type Env = Record<string, string | undefined>;
+
+/** Whether a harness is on: every released one, and a preview one `AGENTOPIA_PREVIEW` names (ids, comma-separated). */
+export function harnessEnabled(harness: Harness, env: Env = process.env): boolean {
+  if (!harness.preview) {
+    return true;
+  }
+  const named = (env.AGENTOPIA_PREVIEW ?? '').split(',').map((id) => id.trim());
+  return named.includes(harness.id);
 }
 
-/** A usage reader for every harness that has one. */
-export function usageReaders(): UsageReader[] {
-  return Object.values(HARNESSES).flatMap((h) => (h.usage ? [h.usage()] : []));
+/** The harnesses that are on, for every command. */
+export function enabledHarnesses(env: Env = process.env): Harness[] {
+  return Object.values(HARNESSES).filter((harness) => harnessEnabled(harness, env));
 }
 
-/** A context reader for every harness that has one. */
-export function contextReaders(): ContextReader[] {
-  return Object.values(HARNESSES).flatMap((h) => (h.context ? [h.context()] : []));
+/** A harness that is on, by id, for `agentopia <agent>`. */
+export function enabledHarness(id: string, env: Env = process.env): Harness | null {
+  const harness = harnessFor(id);
+  return harness && harnessEnabled(harness, env) ? harness : null;
 }
 
-/** An installer for every harness that has one. */
-export function installers(): Array<{ harness: Harness; installer: PluginInstaller }> {
-  return Object.values(HARNESSES).flatMap((harness) =>
+export function harnessIds(env: Env = process.env): string[] {
+  return enabledHarnesses(env).map((harness) => harness.id);
+}
+
+/** A usage reader for every harness that is on and has one. */
+export function usageReaders(env: Env = process.env): UsageReader[] {
+  return enabledHarnesses(env).flatMap((h) => (h.usage ? [h.usage()] : []));
+}
+
+/** A context reader for every harness that is on and has one. */
+export function contextReaders(env: Env = process.env): ContextReader[] {
+  return enabledHarnesses(env).flatMap((h) => (h.context ? [h.context()] : []));
+}
+
+/** An installer for every harness that is on and has one. */
+export function installers(
+  env: Env = process.env
+): Array<{ harness: Harness; installer: PluginInstaller }> {
+  return enabledHarnesses(env).flatMap((harness) =>
     harness.installer ? [{ harness, installer: harness.installer() }] : []
   );
 }

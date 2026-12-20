@@ -6,7 +6,7 @@ import { showSessions } from './commands/sessions';
 import { tailSession } from './commands/tail';
 import { runUpdate } from './commands/update';
 import { parseWatchArgs, watchSession } from './commands/watch';
-import { harnessFor, harnessIds } from './harness';
+import { enabledHarness, harnessIds } from './harness';
 import { handOff } from './update/handoff';
 import { VERSION } from './version';
 
@@ -116,7 +116,7 @@ export async function main(argv: string[]): Promise<number> {
     return runDoctor();
   }
 
-  const harness = harnessFor(first);
+  const harness = enabledHarness(first);
   if (harness) {
     return runHarness(harness, rest);
   }

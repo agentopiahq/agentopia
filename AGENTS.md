@@ -226,7 +226,10 @@ core stays pure, the viewer owns the art), so a harness is a file named after it
 layer — `claude.ts` and `codex.ts` today — plus one entry in that layer's registry. The harness id (the
 plugin's directory name) travels with every session: the emitter stamps `h` on each record,
 the server tags each streamed event with `harness`, the director stages each desk by it and
-reports it on `Actor.harness`, and the viewer draws the actor in its skin. For `<id>`:
+reports it on `Actor.harness`, and the viewer draws the actor in its skin. A harness not out yet
+sets `preview: true` on its `Harness` (Codex does for now): the CLI leaves it out of install,
+`start`'s setup, `agentopia <id>`, doctor, usage and context unless `AGENTOPIA_PREVIEW=<id>`,
+though its buses are still drawn. For `<id>`:
 
 1. **`plugins/<id>/`** — copy `plugins/claude/hooks/emit.mjs` (changing only `HARNESS`),
    plus the agent's manifest and hook wiring. Map its payload onto `RawRecord`'s fields.
