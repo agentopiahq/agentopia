@@ -1,0 +1,13 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "~/.agentopia/cache/models.dev.json",
+  "type": "object",
+  "properties": {
+    "fetchedAt": { "type": "number" },
+    "providers": { "type": "object", "additionalProperties": {} }
+  },
+  "required": ["fetchedAt", "providers"],
+  "additionalProperties": false,
+  "description": "`models.dev.json`: the providers wanted, as models.dev gave them, and when.",
+  "definitions": {}
+}

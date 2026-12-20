@@ -1,0 +1,59 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "~/.agentopia/cache/usage/<harness>-<YYYY-MM>.json",
+  "type": "object",
+  "properties": {
+    "schema": { "type": "number" },
+    "harness": { "type": "string" },
+    "strings": { "type": "array", "items": { "type": "string" } },
+    "transcripts": { "type": "array", "items": { "$ref": "#/definitions/UsageTranscriptRow" } },
+    "titles": {
+      "type": "array",
+      "items": { "type": "array", "items": { "type": "string" }, "minItems": 2, "maxItems": 2 }
+    },
+    "cwds": {
+      "type": "array",
+      "items": { "type": "array", "items": { "type": "string" }, "minItems": 2, "maxItems": 2 }
+    }
+  },
+  "required": ["schema", "harness", "strings", "transcripts", "titles", "cwds"],
+  "additionalProperties": false,
+  "description": "`usage/<harness>-<YYYY-MM>.json`: one harness's usage in one month, every string kept once in `strings` and named by its index.",
+  "definitions": {
+    "UsageTranscriptRow": {
+      "type": "array",
+      "minItems": 7,
+      "items": [
+        { "type": "number" },
+        { "type": "number" },
+        { "type": "number" },
+        { "type": "number" },
+        { "type": "string" },
+        { "type": "number" },
+        { "type": "array", "items": { "$ref": "#/definitions/UsageRow" } }
+      ],
+      "maxItems": 7,
+      "description": "A transcript as kept: `[path, session, started, offset, tail, mtimeMs, rows]`."
+    },
+    "UsageRow": {
+      "type": "array",
+      "minItems": 12,
+      "items": [
+        { "type": "number" },
+        { "type": "number" },
+        { "type": "number" },
+        { "type": "number" },
+        { "type": "number", "enum": [0, 1] },
+        { "type": "number" },
+        { "type": "number" },
+        { "type": "number" },
+        { "type": "number" },
+        { "type": "number" },
+        { "type": "number" },
+        { "type": "number" }
+      ],
+      "maxItems": 12,
+      "description": "A row as kept: `[day, session, agent, model, fast, prompt, input, output, cacheWrite5m, cacheWrite1h, cacheRead, requests]`, strings as indexes."
+    }
+  }
+}

@@ -105,7 +105,7 @@ export const unpackSeen = (bytes: Buffer): string[] => {
 const SCHEMA = 1;
 
 /** A row as kept: `[day, session, agent, model, fast, prompt, input, output, cacheWrite5m, cacheWrite1h, cacheRead, requests]`, strings as indexes. */
-type Row = [
+export type UsageRow = [
   number,
   number,
   number,
@@ -121,19 +121,20 @@ type Row = [
 ];
 
 /** A transcript as kept: `[path, session, started, offset, tail, mtimeMs, rows]`. */
-type TranscriptRow = [number, number, number, number, string, number, Row[]];
+export type UsageTranscriptRow = [number, number, number, number, string, number, UsageRow[]];
 
-interface MonthFile {
+/** `usage/<harness>-<YYYY-MM>.json`: one harness's usage in one month, every string kept once in `strings` and named by its index. */
+export interface UsageMonthFile {
   schema: number;
   harness: string;
   strings: string[];
-  transcripts: TranscriptRow[];
+  transcripts: UsageTranscriptRow[];
   titles: Array<[string, string]>;
   cwds: Array<[string, string]>;
 }
 
 /** A month as its file holds it. */
-export function encodeMonth(harness: string, data: UsageMonth): MonthFile {
+export function encodeMonth(harness: string, data: UsageMonth): UsageMonthFile {
   const strings: string[] = [];
   const index = new Map<string, number>();
   const id = (s: string): number => {
@@ -145,14 +146,14 @@ export function encodeMonth(harness: string, data: UsageMonth): MonthFile {
     }
     return i;
   };
-  const transcripts = data.transcripts.map((t): TranscriptRow => [
+  const transcripts = data.transcripts.map((t): UsageTranscriptRow => [
     id(t.path),
     id(t.session),
     t.started,
     t.offset,
     t.tail,
     t.mtimeMs,
-    t.days.map((d): Row => {
+    t.days.map((d): UsageRow => {
       const k = d.tokens;
       return [
         id(d.day),
@@ -179,7 +180,7 @@ const isPairs = (v: unknown): v is Array<[string, string]> =>
 
 /** A month from what its file held, or null when it is not one this reader wrote, or damaged. */
 export function decodeMonth(harness: string, raw: unknown): UsageMonth | null {
-  const file = raw as Partial<MonthFile> | null;
+  const file = raw as Partial<UsageMonthFile> | null;
   if (
     !file ||
     file.schema !== SCHEMA ||

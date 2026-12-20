@@ -64,8 +64,8 @@ export const bundledPrices: PriceSource = {
   source: () => ({ source: 'bundled' }),
 };
 
-/** What is kept on disk: the providers wanted, as models.dev gave them, and when. */
-interface Kept {
+/** `models.dev.json`: the providers wanted, as models.dev gave them, and when. */
+export interface PricesFile {
   fetchedAt: number;
   providers: Record<string, unknown>;
 }
@@ -133,7 +133,7 @@ export class ModelsDevPrices implements PriceSource {
     if (Object.keys(providers).length === 0) {
       return;
     }
-    const kept: Kept = { fetchedAt: now, providers };
+    const kept: PricesFile = { fetchedAt: now, providers };
     this.apply(kept);
     try {
       await mkdir(dirname(this.cachePath), { recursive: true });
@@ -181,7 +181,7 @@ export class ModelsDevPrices implements PriceSource {
   /** The copy kept from an earlier run, however old: better than none. */
   private async load(): Promise<void> {
     try {
-      const kept = JSON.parse(await readFile(this.cachePath, 'utf8')) as Kept;
+      const kept = JSON.parse(await readFile(this.cachePath, 'utf8')) as PricesFile;
       if (
         typeof kept?.fetchedAt === 'number' &&
         kept.providers &&
@@ -194,7 +194,7 @@ export class ModelsDevPrices implements PriceSource {
     }
   }
 
-  private apply(kept: Kept): void {
+  private apply(kept: PricesFile): void {
     for (const harness of this.harnesses) {
       const adapter = usageAdapterFor(harness);
       const provider = adapter?.modelsDev?.provider;

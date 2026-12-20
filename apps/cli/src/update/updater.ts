@@ -52,7 +52,7 @@ export function isCheckout(bundleDir: string): boolean {
   return existsSync(join(bundleDir, '..', 'src', 'index.ts'));
 }
 
-/** The last answer from npm, kept between runs. */
+/** `update.json`: the last answer from npm, kept between runs. */
 export interface Checked {
   checkedAt: number;
   /** Null when the check failed. */

@@ -15,6 +15,7 @@ import { agentopiaHome } from '../paths';
 
 export const LIMITS_SCHEMA = 1;
 
+/** `limits/<harness>-<account>.json`: one account's plan limits, by window and reset. */
 export interface StoredLimits {
   schema: number;
   backfilled?: boolean;
