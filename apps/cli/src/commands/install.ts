@@ -3,10 +3,9 @@ import { join } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 
 import { paint } from '../format';
-import { Harness, installers } from '../harness';
+import { Harness, agentBin, installers } from '../harness';
 import { PluginInstaller, Step } from '../install';
 import { agentopiaHome, pluginDirFor } from '../paths';
-import { binaryOnPath } from './doctor';
 
 /**
  * `agentopia install` and `agentopia uninstall`: the standing install, so a
@@ -254,7 +253,7 @@ export async function setUpInstalls(options: { yes: boolean }): Promise<void> {
     const ready = refreshInstall(harness);
     const action = setupAction({
       ready,
-      agentOnPath: ready || binaryOnPath(harness.bin),
+      agentOnPath: ready || agentBin(harness) !== null,
       yes: options.yes,
       declined: isDeclined(harness.id),
       interactive,

@@ -1,4 +1,5 @@
-import { open, stat } from 'node:fs/promises';
+import { open, readFile, stat } from 'node:fs/promises';
+import * as zlib from 'node:zlib';
 
 /** What a stat says of a file that matters here. */
 export interface FileStat {
@@ -13,8 +14,14 @@ export interface FileStat {
  * shrank was rewritten, and is read again from the start.
  *
  * Agents' usage logs are append-only JSONL, so every usage reader shares
- * this; what a line means is the harness adapter's business.
+ * this; what a line means is the harness adapter's business. A `.zst` file
+ * (Codex compresses a finished session's rollout) is read whole, once: it is
+ * never appended to.
  */
+
+/** Node's zstd, where this Node has it (22.15 and later): older ones skip `.zst` files. */
+const zstd = (zlib as unknown as { zstdDecompressSync?: (buf: Buffer) => Buffer })
+  .zstdDecompressSync;
 
 /** Read this much of a file at a time. */
 const CHUNK = 4 * 1024 * 1024;
@@ -171,6 +178,10 @@ export class JsonlFollower {
     if (size === followed.offset && !followed.verify) {
       return;
     }
+    if (path.endsWith('.zst')) {
+      await this.followCompressed(path, followed, size, onLine, onRestart);
+      return;
+    }
     let handle;
     try {
       handle = await open(path, 'r');
@@ -217,6 +228,36 @@ export class JsonlFollower {
       // A file that vanished mid-read: whatever was read stays read.
     } finally {
       await handle.close();
+    }
+  }
+
+  /** A compressed file, read whole: again from the start if it changed at all. */
+  private async followCompressed(
+    path: string,
+    followed: Followed,
+    size: number,
+    onLine: (line: string) => void,
+    onRestart?: () => void
+  ): Promise<void> {
+    followed.verify = false;
+    if (followed.offset > 0) {
+      reset(followed);
+      onRestart?.();
+    }
+    let text: string;
+    try {
+      const raw = await readFile(path);
+      text = zstd ? zstd(raw).toString('utf8') : '';
+      followed.tail = Buffer.from(raw.subarray(Math.max(0, raw.length - TAIL)));
+    } catch {
+      // Unreadable, or not zstd after all: left as read, so it is not tried again until it changes.
+      text = '';
+    }
+    followed.offset = size;
+    for (const line of text.split('\n')) {
+      if (line) {
+        onLine(line);
+      }
     }
   }
 }

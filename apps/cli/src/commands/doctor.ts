@@ -1,9 +1,8 @@
-import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { paint } from '../format';
-import { HARNESSES, harnessIds } from '../harness';
+import { HARNESSES, agentBin, harnessIds } from '../harness';
 import { PluginInstaller } from '../install';
 import { agentopiaHome, findPluginsRoot, pluginDirFor } from '../paths';
 import { Check, check, printChecks } from './checks';
@@ -15,13 +14,6 @@ function readJson(path: string): Record<string, unknown> | null {
   } catch {
     return null;
   }
-}
-
-export function binaryOnPath(bin: string): boolean {
-  const probe = spawnSync(process.platform === 'win32' ? 'where' : 'which', [bin], {
-    stdio: 'ignore',
-  });
-  return probe.status === 0;
 }
 
 function checkHarness(id: string): Check[] {
@@ -77,7 +69,8 @@ function checkHarness(id: string): Check[] {
     );
   }
 
-  checks.push(check(`${harness.bin} on PATH`, binaryOnPath(harness.bin), harness.bin));
+  const bin = agentBin(harness);
+  checks.push(check(`${harness.bin} installed`, bin !== null, bin ?? `${harness.bin} not found`));
 
   const installer = harness.installer?.();
   if (installer) {

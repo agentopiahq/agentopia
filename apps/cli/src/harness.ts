@@ -1,8 +1,11 @@
-import { AgentopiaEvent, RawRecord, normalizeClaudeCode } from '@agentopia/core';
+import { AgentopiaEvent, RawRecord, normalizeClaudeCode, normalizeCodex } from '@agentopia/core';
+import { spawnSync } from 'node:child_process';
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 
-import { ClaudeCodeContext, ContextReader } from './context';
-import { ClaudeCodeInstaller, PluginInstaller } from './install';
-import { ClaudeCodeUsage, UsageReader } from './usage';
+import { ClaudeCodeContext, CodexContext, ContextReader } from './context';
+import { ClaudeCodeInstaller, CodexInstaller, PluginInstaller, runAgent } from './install';
+import { ClaudeCodeUsage, CodexUsage, UsageReader } from './usage';
 
 /**
  * A supported agent. Adding one is a new entry here plus a sibling directory
@@ -13,6 +16,11 @@ export interface Harness {
   id: string;
   /** The binary users already have on their PATH. */
   bin: string;
+  /**
+   * Where else the binary may be when it is not on the PATH (inside a
+   * desktop app that ships it), absolute, checked in order.
+   */
+  binPaths?(env?: Record<string, string | undefined>): string[];
   label: string;
   /** Its desktop app's name, where that differs from `label`, for telling users to restart it. */
   app?: string;
@@ -57,9 +65,76 @@ export const CLAUDE_CODE: Harness = {
   installer: () => new ClaudeCodeInstaller(CLAUDE_PLUGIN),
 };
 
+const CODEX_PLUGIN = { manifest: '.codex-plugin/plugin.json', hooks: 'hooks/hooks.json' };
+
+/**
+ * Codex has no flag to load a plugin from a folder, so a wrapped run wires
+ * the plugin's hooks in as config overrides (`-c hooks.<Event>=[...]`), one
+ * per event its `hooks.json` lists, each running the emitter from the folder.
+ */
+export function codexHookArgs(pluginDir: string): string[] {
+  let events: string[];
+  try {
+    const wiring = JSON.parse(readFileSync(join(pluginDir, CODEX_PLUGIN.hooks), 'utf8')) as {
+      hooks?: Record<string, unknown>;
+    };
+    events = Object.keys(wiring.hooks ?? {});
+  } catch {
+    events = [];
+  }
+  const command = JSON.stringify(`node ${JSON.stringify(join(pluginDir, 'hooks', 'emit.mjs'))}`);
+  return events.flatMap((event) => [
+    '-c',
+    `hooks.${event}=[{hooks=[{type="command",command=${command},timeout=${
+      event === 'SessionEnd' || event === 'Interrupt' ? 3 : 5
+    }}]}]`,
+  ]);
+}
+
+export const CODEX: Harness = {
+  id: 'codex',
+  bin: 'codex',
+  label: 'Codex',
+  app: 'ChatGPT',
+  // The ChatGPT app ships Codex's CLI inside it, and names it in Codex's config.
+  binPaths: (env = process.env) =>
+    [
+      env.CODEX_CLI_PATH ?? '',
+      '/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex',
+      '/Applications/Codex.app/Contents/Resources/codex',
+    ].filter(Boolean),
+  plugin: CODEX_PLUGIN,
+  launchArgs: (pluginDir, userArgs) => [...codexHookArgs(pluginDir), ...userArgs],
+  normalize: normalizeCodex,
+  usage: () => new CodexUsage(),
+  context: () => new CodexContext(),
+  installer: () =>
+    new CodexInstaller(CODEX_PLUGIN, (args) => runAgent(agentBin(CODEX) ?? 'codex', args)),
+};
+
 export const HARNESSES: Record<string, Harness> = {
   [CLAUDE_CODE.id]: CLAUDE_CODE,
+  [CODEX.id]: CODEX,
 };
+
+/** Whether a binary is on the PATH. */
+export function binaryOnPath(bin: string): boolean {
+  const probe = spawnSync(process.platform === 'win32' ? 'where' : 'which', [bin], {
+    stdio: 'ignore',
+  });
+  return probe.status === 0;
+}
+
+/**
+ * The harness's binary to run: its name when it is on the PATH, else the
+ * first of its other places that exists, else null (not installed).
+ */
+export function agentBin(harness: Harness): string | null {
+  if (binaryOnPath(harness.bin)) {
+    return harness.bin;
+  }
+  return harness.binPaths?.().find((path) => existsSync(path)) ?? null;
+}
 
 export function harnessFor(id: string): Harness | null {
   return HARNESSES[id] ?? null;

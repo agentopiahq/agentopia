@@ -13,8 +13,6 @@ import { normalizeHookRecord } from './claude';
  * pair).
  */
 
-export const CODEX_HARNESS = 'codex';
-
 /**
  * Codex's tools by kind. Nearly everything runs through the shell (`Bash`,
  * as its hooks name `exec_command`), so a shell call is read by its command
