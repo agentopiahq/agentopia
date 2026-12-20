@@ -16,6 +16,7 @@ import { Stats } from 'node:fs';
 import { mkdir, readFile, readdir, rename, stat, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
+import { CacheVersion } from './cacheVersion';
 import { ArchiveSource, ClaudeDesktopArchive } from './desktopArchive';
 import { harnessFor } from './harness';
 import { agentopiaHome, busPath, sessionsDir } from './paths';
@@ -28,7 +29,8 @@ export interface BoardSource {
 }
 
 /** What a bus reduced to, kept until the file changes. */
-interface Cached {
+/** A bus as kept: its size and time when read, and what it reduced to (null: nothing readable). */
+export interface BoardCachedBus {
   mtimeMs: number;
   size: number;
   read: BusOnBoard | null;
@@ -83,16 +85,16 @@ export const BOARD_FULL_SCAN_MS = 10 * 60_000;
 /** Bump when what a bus reduces to (`BusOnBoard`) changes shape. */
 const BOARD_SCHEMA = 2;
 
-/** One month's buses, by id. */
-interface BoardMonthFile {
-  schema: number;
+/** `board/<YYYY-MM>.json`: the buses first recorded in one month, by id. */
+export interface BoardMonthFile {
+  schema: CacheVersion;
   version: string;
-  buses: Record<string, Cached>;
+  buses: Record<string, BoardCachedBus>;
 }
 
-/** Each harness's archive, as its source keeps it. */
-interface BoardArchivesFile {
-  schema: number;
+/** `board/archives.json`: each harness's app archive, as its source keeps it (Claude's: `[path, { mtimeMs, sessions, archived }]` per desktop record). */
+export interface BoardArchivesFile {
+  schema: CacheVersion;
   version: string;
   archives: Record<string, unknown>;
 }
@@ -112,8 +114,8 @@ const utcMonth = (ts: number): string => {
 const born = (st: { birthtimeMs: number; mtimeMs: number }): number =>
   st.birthtimeMs > 0 ? st.birthtimeMs : st.mtimeMs;
 
-const isCached = (v: unknown): v is Cached => {
-  const c = v as Cached;
+const isCached = (v: unknown): v is BoardCachedBus => {
+  const c = v as BoardCachedBus;
   return (
     Boolean(c) &&
     typeof c.mtimeMs === 'number' &&
@@ -126,7 +128,7 @@ const isCached = (v: unknown): v is Cached => {
 };
 
 /** Parsed, if it is one of this version's; null if missing, damaged or another version's. */
-async function readKept<T extends { schema: number; version: string }>(
+async function readKept<T extends { schema: CacheVersion; version: string }>(
   path: string
 ): Promise<T | null> {
   try {
@@ -166,7 +168,7 @@ async function writeKept(path: string, data: unknown): Promise<void> {
  * case it was resumed, and only the month files of the window are loaded.
  */
 export class RecordedBoard implements BoardSource {
-  private readonly cache = new Map<string, Cached>();
+  private readonly cache = new Map<string, BoardCachedBus>();
   /** The month each bus is kept in. */
   private readonly months = new Map<string, string>();
   /** Months with buses read, or forgotten, since they were last kept. */
@@ -370,7 +372,7 @@ export class RecordedBoard implements BoardSource {
     }
     const months = this.dirty;
     this.dirty = new Set();
-    const byMonth = new Map<string, Record<string, Cached>>();
+    const byMonth = new Map<string, Record<string, BoardCachedBus>>();
     for (const [id, month] of this.months) {
       const cached = this.cache.get(id);
       if (months.has(month) && cached) {

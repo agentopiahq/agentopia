@@ -115,11 +115,6 @@ export function recordLimits(history: LimitsHistory, limits: PlanLimits): Limits
   };
 }
 
-/** Keep only the periods that reset since `since`, and any still open. */
-export function trimLimitsHistory(history: LimitsHistory, since: number): LimitsHistory {
-  return { ...history, periods: history.periods.filter((p) => p.resetsAt >= since) };
-}
-
 export type LimitsView = 'weeks' | 'months';
 
 /** One line of the chart: a window the account has had. */

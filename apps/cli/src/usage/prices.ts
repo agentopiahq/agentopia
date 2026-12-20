@@ -8,6 +8,7 @@ import {
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
+import { CacheVersion } from '../cacheVersion';
 import { agentopiaHome } from '../paths';
 import { USER_AGENT } from '../version';
 
@@ -64,8 +65,12 @@ export const bundledPrices: PriceSource = {
   source: () => ({ source: 'bundled' }),
 };
 
-/** What is kept on disk: the providers wanted, as models.dev gave them, and when. */
-interface Kept {
+/** The shape of `models.dev.json`. Files from before versions had none: they are this one. */
+const PRICES_SCHEMA = 1;
+
+/** `models.dev.json`: the providers wanted, as models.dev gave them, and when. */
+export interface PricesFile {
+  schema: CacheVersion;
   fetchedAt: number;
   providers: Record<string, unknown>;
 }
@@ -133,7 +138,7 @@ export class ModelsDevPrices implements PriceSource {
     if (Object.keys(providers).length === 0) {
       return;
     }
-    const kept: Kept = { fetchedAt: now, providers };
+    const kept: PricesFile = { schema: PRICES_SCHEMA, fetchedAt: now, providers };
     this.apply(kept);
     try {
       await mkdir(dirname(this.cachePath), { recursive: true });
@@ -181,8 +186,9 @@ export class ModelsDevPrices implements PriceSource {
   /** The copy kept from an earlier run, however old: better than none. */
   private async load(): Promise<void> {
     try {
-      const kept = JSON.parse(await readFile(this.cachePath, 'utf8')) as Kept;
+      const kept = JSON.parse(await readFile(this.cachePath, 'utf8')) as PricesFile;
       if (
+        (kept?.schema ?? PRICES_SCHEMA) === PRICES_SCHEMA &&
         typeof kept?.fetchedAt === 'number' &&
         kept.providers &&
         typeof kept.providers === 'object'
@@ -194,7 +200,7 @@ export class ModelsDevPrices implements PriceSource {
     }
   }
 
-  private apply(kept: Kept): void {
+  private apply(kept: PricesFile): void {
     for (const harness of this.harnesses) {
       const adapter = usageAdapterFor(harness);
       const provider = adapter?.modelsDev?.provider;

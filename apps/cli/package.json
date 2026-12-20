@@ -43,6 +43,7 @@
     "lint": "eslint . --max-warnings 0",
     "prepack": "node scripts/stage.mjs",
     "postpack": "node scripts/stage.mjs clean",
+    "schemas": "tsx scripts/schemas.mjs",
     "test": "jest --coverage",
     "typecheck": "tsc --noEmit --p tsconfig.json"
   },
@@ -53,10 +54,14 @@
     "@agentopia/typescript-config": "*",
     "@types/jest": "^30.0.0",
     "@types/node": "^24.19.4",
+    "ajv": "^8.20.0",
     "esbuild": "^0.28.2",
     "eslint": "^9.39.5",
     "jest": "^30.5.2",
+    "prettier": "^3.10.2",
     "ts-jest": "^29.4.15",
+    "ts-json-schema-generator": "^2.10.0",
+    "tsx": "^4.23.15",
     "typescript": "^6.0.3"
   },
   "engines": {

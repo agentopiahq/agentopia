@@ -1,10 +1,4 @@
-import {
-  LimitsHistory,
-  LimitsReport,
-  PlanLimits,
-  recordLimits,
-  trimLimitsHistory,
-} from '@agentopia/core';
+import { LimitsHistory, LimitsReport, PlanLimits, recordLimits } from '@agentopia/core';
 
 import { LimitsReader } from './reader';
 import { StoredLimits, loadLimits, saveLimits, storedAccounts } from './store';
@@ -27,8 +21,6 @@ export const ACTIVE_FOR_MS = 30 * 60_000;
 export const MIN_READ_GAP_MS = 60_000;
 /** How often to see whether an ask is due. */
 const TICK_MS = 60_000;
-/** History kept: a little over the chart's year. */
-const KEEP_MS = 400 * 24 * 3_600_000;
 
 export interface LimitsSource {
   /** Start asking (once now, then while each harness is in use); again does nothing. */
@@ -178,7 +170,8 @@ export class OfficeLimits implements LimitsSource {
     slot.stored = {
       ...slot.stored,
       backfilled: true,
-      history: trimLimitsHistory(history, now - KEEP_MS),
+      // Every period is kept for good: the chart shows the last year of it.
+      history,
     };
     try {
       await saveLimits(slot.stored);

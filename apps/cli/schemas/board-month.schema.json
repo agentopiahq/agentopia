@@ -1,0 +1,74 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "~/.agentopia/cache/board/<YYYY-MM>.json",
+  "type": "object",
+  "properties": {
+    "schema": { "$ref": "#/definitions/CacheVersion" },
+    "version": { "type": "string" },
+    "buses": {
+      "type": "object",
+      "additionalProperties": { "$ref": "#/definitions/BoardCachedBus" }
+    }
+  },
+  "required": ["schema", "version", "buses"],
+  "additionalProperties": false,
+  "description": "`board/<YYYY-MM>.json`: the buses first recorded in one month, by id.",
+  "definitions": {
+    "CacheVersion": {
+      "type": "integer",
+      "description": "The format version every file in `~/.agentopia/cache` carries in its `schema` field: a whole number from 1, raised by one whenever the file's shape changes. A reader that meets another version either migrates it or, where the file only saves work (it can be read again from its source), starts afresh.",
+      "minimum": 1
+    },
+    "BoardCachedBus": {
+      "type": "object",
+      "properties": {
+        "mtimeMs": { "type": "number" },
+        "size": { "type": "number" },
+        "read": { "anyOf": [{ "$ref": "#/definitions/BusOnBoard" }, { "type": "null" }] }
+      },
+      "required": ["mtimeMs", "size", "read"],
+      "additionalProperties": false,
+      "description": "A bus as kept: its size and time when read, and what it reduced to (null: nothing readable)."
+    },
+    "BusOnBoard": {
+      "type": "object",
+      "properties": {
+        "entry": { "$ref": "#/definitions/BoardEntry" },
+        "sessions": { "type": "array", "items": { "type": "string" } }
+      },
+      "required": ["entry", "sessions"],
+      "additionalProperties": false,
+      "description": "A bus as the board sees it, and the harness sessions it ran (to find it in an app's archive)."
+    },
+    "BoardEntry": {
+      "type": "object",
+      "properties": {
+        "bus": { "type": "string" },
+        "harness": { "type": "string" },
+        "name": {
+          "type": "string",
+          "description": "What its desk is called: the harness's name for it, else its first prompt."
+        },
+        "phase": { "$ref": "#/definitions/SessionPhase" },
+        "startedAt": { "type": "number" },
+        "lastEventAt": { "type": "number" },
+        "worked": {
+          "type": "boolean",
+          "description": "Anything happened in it: a prompt, a finished turn or a tool call. A conversation only opened and closed again (the desktop app resumes old threads on a click, and ends them all when it quits) did nothing, and is not a session on the board, as it never takes a desk."
+        },
+        "archived": {
+          "type": "boolean",
+          "description": "Archived in the agent's own app, where the server could tell."
+        }
+      },
+      "required": ["bus", "phase", "worked"],
+      "additionalProperties": false,
+      "description": "One recorded session, as much of it as the board needs."
+    },
+    "SessionPhase": {
+      "type": "string",
+      "enum": ["empty", "working", "waiting_on_user", "awaiting_approval", "compacting", "closed"],
+      "description": "What the office looks like right now.\n\nThe office holds one `SessionState` per live session — one per bus file, which is one agent process, which is one lead at one desk. Each is a pure projection of that session's event stream: no timing, no animation, no walk paths. The director turns the office plus a clock into actor beats; the renderer never sees events at all."
+    }
+  }
+}

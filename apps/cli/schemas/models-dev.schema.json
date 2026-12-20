@@ -1,0 +1,20 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "~/.agentopia/cache/models.dev.json",
+  "type": "object",
+  "properties": {
+    "schema": { "$ref": "#/definitions/CacheVersion" },
+    "fetchedAt": { "type": "number" },
+    "providers": { "type": "object", "additionalProperties": {} }
+  },
+  "required": ["schema", "fetchedAt", "providers"],
+  "additionalProperties": false,
+  "description": "`models.dev.json`: the providers wanted, as models.dev gave them, and when.",
+  "definitions": {
+    "CacheVersion": {
+      "type": "integer",
+      "description": "The format version every file in `~/.agentopia/cache` carries in its `schema` field: a whole number from 1, raised by one whenever the file's shape changes. A reader that meets another version either migrates it or, where the file only saves work (it can be read again from its source), starts afresh.",
+      "minimum": 1
+    }
+  }
+}
