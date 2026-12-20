@@ -102,6 +102,8 @@ export class LimitsPanel {
   private tab: string | null = null;
   private view: LimitsView = 'weeks';
   private refreshing = false;
+  /** Said on the refresh button for a moment after a refresh that found nothing newer. */
+  private upToDate = false;
   private readonly onKey = (e: KeyboardEvent): void => {
     if (e.key === 'Escape') {
       this.close();
@@ -212,13 +214,24 @@ export class LimitsPanel {
     if (!tab || this.refreshing || this.report?.demo) {
       return;
     }
+    const before = this.current()?.history?.latest?.readAt ?? null;
     this.refreshing = true;
     this.render();
     try {
       await this.options.onRefresh(tab);
     } finally {
       this.refreshing = false;
+      // Asked within the last minute: the agent was not asked again, and says so.
+      this.upToDate = (this.current()?.history?.latest?.readAt ?? null) === before;
       this.render();
+      if (this.upToDate) {
+        setTimeout(() => {
+          this.upToDate = false;
+          if (this.isOpen) {
+            this.render();
+          }
+        }, 2500);
+      }
     }
   }
 
@@ -249,7 +262,11 @@ export class LimitsPanel {
       })
     );
     const reading = this.refreshing || Boolean(h?.reading);
-    this.refreshButton.textContent = reading ? '↻ refreshing…' : '↻ refresh';
+    this.refreshButton.textContent = reading
+      ? '↻ refreshing…'
+      : this.upToDate
+        ? '✓ up to date'
+        : '↻ refresh';
     this.refreshButton.disabled = reading || !h || Boolean(report?.demo);
     this.refreshButton.style.opacity = this.refreshButton.disabled ? '0.55' : '1';
     if (!report || !h) {
@@ -323,7 +340,7 @@ export class LimitsPanel {
         `<span style="font:400 40px/1 ${TITLE};color:${hot ? MAT.tomato.d : BLUE};">${Math.round(w.used)}%</span></div>` +
         `<div style="position:relative;height:16px;margin:8px 0 8px;border:1.5px solid ${SHEET.ink};border-radius:4px;background:#e9e7df;">${segs}${tick}</div>` +
         `<div style="display:flex;justify-content:space-between;gap:10px;font:400 16px/1.3 ${HAND};color:${SHEET.lead};">` +
-        `<span>${esc(w.note ?? 'used')}</span><span>${esc(w.resets)}</span></div>` +
+        `<span>${esc(w.note ?? '')}</span><span>${esc(w.resets)}</span></div>` +
         (legend
           ? `<div style="display:flex;flex-wrap:wrap;gap:4px 14px;margin-top:6px;font:400 15px/1.3 ${HAND};color:${SHEET.ink};">${legend}</div>`
           : '');
@@ -398,12 +415,14 @@ export class LimitsPanel {
     const bottom = 26;
     const top = 10;
     const n = chart.series.length;
-    const slot = Math.max(
-      this.view === 'weeks' ? 22 + n * 8 : 46,
-      (shown - axis - 48) / chart.points.length
-    );
+    // A readable width for each, as wide as fits up to a cap, so a short history stays bars.
+    const least = this.view === 'weeks' ? 22 + n * 8 : 46;
+    const slot = Math.min(least * 2.2, Math.max(least, (shown - axis - 48) / chart.points.length));
     const pad = 24;
-    const W = Math.ceil(slot * chart.points.length + pad * 2);
+    // The grid runs the whole width; a short history sits at its right end, the newest last.
+    const content = Math.ceil(slot * chart.points.length + pad * 2);
+    const W = Math.max(content, Math.floor(shown - axis - 8));
+    const offset = W - content;
     const yOf = (v: number): number => top + (1 - Math.min(100, v) / 100) * (H - top - bottom);
     const every = Math.ceil(52 / slot);
     const ticks: string[] = [];
@@ -418,7 +437,7 @@ export class LimitsPanel {
       );
     }
     const groups = chart.points.map((p, i) => {
-      const x = pad + i * slot + slot * 0.12;
+      const x = offset + pad + i * slot + slot * 0.12;
       const w = (slot * 0.76) / Math.max(1, n);
       const bars = chart.series.map((s, j) => {
         const v = p.values[s.window];
@@ -433,8 +452,9 @@ export class LimitsPanel {
             ? `<line x1="${bx}" x2="${bx + w}" y1="${yOf(v.peak)}" y2="${yOf(v.peak)}" stroke="${SHEET.ink}" stroke-width="2"/>`
             : '';
         return (
-          (v.used > 0
-            ? `<rect x="${bx}" y="${y}" width="${Math.max(2, w - 1)}" height="${Math.max(1, H - bottom - y)}" rx="2" fill="${fill}" ` +
+          // A window that went unused still shows, as a sliver on the baseline.
+          (v.used >= 0
+            ? `<rect x="${bx}" y="${Math.min(y, H - bottom - 3)}" width="${Math.max(2, w - 1)}" height="${Math.max(3, H - bottom - y)}" rx="2" fill="${fill}" ` +
               `fill-opacity="${p.open ? 0.45 : 1}" stroke="${SHEET.ink}" stroke-width="1.4"${p.open ? ' stroke-dasharray="3 2"' : ''}/>`
             : '') + peak
         );

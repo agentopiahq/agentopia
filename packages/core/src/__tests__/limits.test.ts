@@ -342,6 +342,41 @@ describe('limitsChart', () => {
     ]);
   });
 
+  it('fills the months between with empty ones', () => {
+    const gap = recordLimits(h, reading(RESET - 80 * DAY_MS, RESET - 79 * DAY_MS, 40, 2));
+    const chart = limitsChart(gap, 'months', now);
+    expect(chart.points.map((p) => [p.key, Object.keys(p.values).length])).toEqual([
+      ['2026-10', 2],
+      ['2026-11', 2],
+      ['2026-12', 2],
+    ]);
+    const sparse = limitsChart(
+      recordLimits(
+        emptyLimitsHistory('claude'),
+        reading(RESET - 80 * DAY_MS, RESET - 79 * DAY_MS, 40, 2)
+      ),
+      'months',
+      now
+    );
+    expect(sparse.points.map((p) => p.key)).toEqual(['2026-10']);
+    const both = limitsChart(
+      recordLimits(
+        recordLimits(
+          emptyLimitsHistory('claude'),
+          reading(RESET - 80 * DAY_MS, RESET - 79 * DAY_MS, 40, 2)
+        ),
+        reading(RESET - HOUR_MS, RESET, 10, 1)
+      ),
+      'months',
+      now
+    );
+    expect(both.points.map((p) => [p.key, Object.keys(p.values).length])).toEqual([
+      ['2026-10', 2],
+      ['2026-11', 0],
+      ['2026-12', 2],
+    ]);
+  });
+
   it('leaves out what reset over a year ago', () => {
     const old = recordLimits(h, reading(RESET - 400 * DAY_MS, RESET - 399 * DAY_MS, 99, 9));
     expect(limitsChart(old, 'weeks', now).points).toHaveLength(5);

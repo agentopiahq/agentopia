@@ -220,7 +220,23 @@ export function limitsChart(
     }
     points.set(key, point);
   }
-  return { series, points: [...points.values()].sort((a, b) => a.end - b.end) };
+  const sorted = [...points.values()].sort((a, b) => a.end - b.end);
+  if (view === 'months' && sorted.length > 1) {
+    // Every month from the first to the last, an empty one where no window closed.
+    const filled: LimitsPoint[] = [];
+    const [fy, fm] = sorted[0].key.split('-').map(Number);
+    const [ly, lm] = sorted[sorted.length - 1].key.split('-').map(Number);
+    for (let i = fy * 12 + fm - 1; i <= ly * 12 + lm - 1; i++) {
+      const y = Math.floor(i / 12);
+      const m = i % 12;
+      const key = `${y}-${pad(m + 1)}`;
+      const start = Date.UTC(y, m, 1) - offsetOf(Date.UTC(y, m, 1)) * 60_000;
+      const end = Date.UTC(y, m + 1, 1) - offsetOf(Date.UTC(y, m + 1, 1)) * 60_000;
+      filled.push(points.get(key) ?? { key, start, end, open: false, values: {} });
+    }
+    return { series, points: filled };
+  }
+  return { series, points: sorted };
 }
 
 /**

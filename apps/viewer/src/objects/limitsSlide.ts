@@ -122,14 +122,14 @@ function windowBar(
 function tabs(k: Iso, screen: LimitsScreen, x0: number, z: number, y: number): void {
   let x = x0;
   for (const t of screen.tabs) {
-    const w = 0.08 + t.label.length * 0.043;
+    const w = 0.1 + t.label.length * 0.058;
     const on = t.harness === screen.tab;
-    const pill = quad(x, x + w, z - 0.035, z + 0.1, y);
+    const pill = quad(x, x + w, z - 0.045, z + 0.13, y);
     if (on) {
       k.fill(pill, MAT.mustard.l);
     }
     k.line(pill, on ? 1.2 : 0.9, true, on ? SHEET.ink : SHEET.lead);
-    marker(k, [x + w / 2, z], y + 0.001, t.label, 0.07, on ? SHEET.ink : SHEET.lead, 'center');
+    marker(k, [x + w / 2, z], y + 0.001, t.label, 0.095, on ? SHEET.ink : SHEET.lead, 'center');
     x += w + 0.05;
   }
 }
@@ -154,11 +154,11 @@ export function limitsSlide(
       marker(k, [0, (z0 + z1) / 2], yy, words, 0.12, SHEET.lead, 'center');
       return;
     }
-    const top = z1 - 0.16;
+    const top = z1 - 0.2;
     if (state.tabs.length > 1) {
       tabs(k, state, x0, top, yy);
     } else {
-      marker(k, [x0, top], yy, state.label, 0.08, SHEET.ink);
+      marker(k, [x0, top], yy, state.label, 0.1, SHEET.ink);
     }
     // When it was last read, or that it is being read now.
     marker(
@@ -166,19 +166,19 @@ export function limitsSlide(
       [x1, top],
       yy,
       state.reading ? 'refreshing…' : state.refreshed,
-      0.062,
+      0.075,
       SHEET.lead,
       'right'
     );
-    const title = top - 0.24;
-    marker(k, [x0, title], yy, 'Plan usage', 0.12, BLUE);
+    const title = top - 0.3;
+    marker(k, [x0, title], yy, 'Plan usage', 0.16, BLUE);
     if (state.plan) {
-      marker(k, [x1, title], yy, state.plan, 0.08, MAT.graphite.d, 'right');
+      marker(k, [x1, title], yy, state.plan, 0.1, MAT.graphite.d, 'right');
     }
     k.line(
       [
-        [x0, yy, title - 0.06],
-        [x1, yy, title - 0.055],
+        [x0, yy, title - 0.07],
+        [x1, yy, title - 0.065],
       ],
       1.0,
       false,
@@ -189,31 +189,27 @@ export function limitsSlide(
       return;
     }
     const shown = state.windows.slice(0, 3);
-    const room = title - 0.1 - (z0 + 0.06);
-    const block = Math.min(0.42, room / shown.length);
+    const room = title - 0.12 - (z0 + 0.04);
+    const block = Math.min(0.58, room / shown.length);
+    // Bigger when there are fewer windows, so two fill the slide as three do.
+    const f = Math.min(1, Math.max(0.72, block / 0.5));
     shown.forEach((w, i) => {
-      const head = title - 0.2 - i * block;
-      marker(k, [x0, head], yy, w.title, 0.075, SHEET.ink);
-      marker(
-        k,
-        [x1, head],
-        yy,
-        `${Math.round(w.used)}%`,
-        0.085,
-        w.used >= 80 ? MAT.tomato.d : BLUE,
-        'right'
-      );
-      const barTop = head - 0.05;
-      windowBar(k, w, x0, x1, barTop - 0.085, barTop, yy);
-      const foot = barTop - 0.155;
+      const head = title - 0.26 - i * block;
+      marker(k, [x0, head], yy, w.title, 0.1 * f, SHEET.ink);
+      const hot = w.used >= 80 ? MAT.tomato.d : BLUE;
+      marker(k, [x1, head], yy, `${Math.round(w.used)}%`, 0.12 * f, hot, 'right');
+      const barTop = head - 0.06 * f;
+      const barBottom = barTop - 0.13 * f;
+      windowBar(k, w, x0, x1, barBottom, barTop, yy);
+      const foot = barBottom - 0.1 * f;
       if (w.note) {
-        marker(k, [x0, foot], yy, w.note, 0.055, SHEET.lead);
+        marker(k, [x0, foot], yy, w.note, 0.072 * f, SHEET.lead);
       } else if (w.shares && w.shares.length > 0) {
         const parts = w.shares.map((s) => `${s.label} ${Math.round(s.percent)}%`).join(' · ');
-        marker(k, [x0, foot], yy, parts, 0.055, SHEET.lead);
+        marker(k, [x0, foot], yy, parts, 0.072 * f, SHEET.lead);
       }
       if (w.resets) {
-        marker(k, [x1, foot], yy, w.resets, 0.055, SHEET.lead, 'right');
+        marker(k, [x1, foot], yy, w.resets, 0.072 * f, SHEET.lead, 'right');
       }
     });
     // The ink's hairline edge round the slide, as a projector's throw.
