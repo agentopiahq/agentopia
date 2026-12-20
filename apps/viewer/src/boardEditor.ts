@@ -10,7 +10,9 @@ import {
   STAGE_COLOURS,
   STAGE_HEADS,
   ago,
+  boardTitle,
   chartPoints,
+  isoWeek,
   noteText,
 } from './board';
 import { FONT } from './kit/iso';
@@ -320,7 +322,7 @@ export class BoardEditor {
   /** Show a board; `announce` hands it to the office too (a wipe, a reset). */
   private load(content: BoardContent, announce = true): void {
     this.content = content;
-    this.title.textContent = content.title;
+    this.title.textContent = boardTitle(content.title, isoWeek(this.sessions.at));
     this.tag.textContent = content.tag;
     this.renderNotes();
     this.renderChart();
