@@ -70,9 +70,8 @@ export const Refreshing = {
   render: () => panel(withHarness(live(REPORT), 'claude', { reading: true })),
 };
 
-/** An agent that said nothing: not installed, or not on a plan. */
-export const NothingSaid = {
-  name: 'Nothing said',
+/** An agent with no plan usage to give: not installed here, or not signed in to a plan. */
+export const Unavailable = {
   render: () =>
     panel(withHarness(live(REPORT), 'codex', { history: null, reading: false }), 'codex'),
 };
