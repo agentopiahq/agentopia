@@ -3,7 +3,7 @@
  * on its crown.
  *
  * The geometry is T's design board (the "Codex avatar" section's light taper
- * head, grown on Claude's body as Option B, default face),
+ * head, made the official one on Claude's body at the smaller size, default face),
  * drawn in the board's own 240-unit square and carried over here unchanged:
  * the board traced Claude's body from a render, so its torso fixes the scale
  * and place of everything on it. Claude's torso is 10.4 rig units across at
@@ -27,27 +27,31 @@ const rig = (x: number, y: number): [number, number] => [
 /**
  * The cloud's outline as the board draws it, before its transforms: lumpy
  * lobes round the top and sides over a nearly flat base, the lower half
- * tapering in and a little squashed, so the head narrows down to the neck. Traced the other way
+ * tapering in (by 0.26) and squashed to 0.85, so the head narrows down to the
+ * neck. Traced the other way
  * round from the board's path, so it winds like the torso and the two fill as
  * one shape rather than cancelling where they overlap.
  */
 const CLOUD =
-  'M80.4 165.5 Q120 172.6 159.6 165.5 C171.1 170.8 187.8 160.2 185.6 142.6 ' +
-  'C201.4 135.6 210.9 108 195.2 100 C204 78 182 60 160 70 C150 50 120 50 110 70 ' +
-  'C92 58 64 70 64 96 C42 96 40.1 121.5 55.9 133.8 C48.5 146.2 61.9 167.3 80.4 165.5 Z';
+  'M82.3 163.9 Q120 170.7 157.7 163.9 C168.4 169 184.9 158.8 183.7 141.8 ' +
+  'C199.4 135 210.3 108 195 100 C204 78 182 60 160 70 C150 50 120 50 110 70 ' +
+  'C92 58 64 70 64 96 C42 96 41.3 121.4 57.4 133.3 C50.7 145.2 64.8 165.6 82.3 163.9 Z';
+
+/** The head's size against Claude's, about the shoulders (board 120, 138). */
+const SIZE = 0.8;
 
 /**
  * How much bigger the head is drawn than the board first had it, about the
- * chin (board 120, 132.5), on Claude's own body: everything on the head grows
+ * chin (board 120, 132), on Claude's own body: everything on the head grows
  * with it but its outline, which the rig strokes at Claude's weight.
  */
 const GROW = 1.1957;
-const CHIN = [120, 132.5] as const;
+const CHIN = [120, 132] as const;
 
 /**
  * The board's transforms on that outline, as one matrix: drawn at 0.8,
  * narrowed to 0.86 of its width about the midline, dropped 12, then the whole
- * head at 0.9 of Claude's about the shoulders (board 120, 138), grown about
+ * head at `SIZE` of Claude's about the shoulders (board 120, 138), grown about
  * the chin. Then board to rig.
  */
 function cloudMatrix(): DOMMatrix {
@@ -59,7 +63,7 @@ function cloudMatrix(): DOMMatrix {
     .scale(GROW, GROW)
     .translate(-CHIN[0], -CHIN[1])
     .translate(120, 138)
-    .scale(0.9, 0.9)
+    .scale(SIZE, SIZE)
     .translate(-120, -138)
     .translate(0, 12)
     .translate(120, 0)
@@ -80,11 +84,14 @@ export function cloudShape(): Path2D {
 const grown = (x: number, y: number): [number, number] =>
   rig(CHIN[0] + GROW * (x - CHIN[0]), CHIN[1] + GROW * (y - CHIN[1]));
 
-/** How far the cloud reaches above the body's origin: the top of its highest lobe. */
-export const CLOUD_TOP = -grown(120, 46.2)[1];
+/** A height on the cloud's own outline, through the board's transforms, before growing. */
+const onBoard = (y: number): number => 138 + SIZE * (0.8 * y - 16 + 12 - 138);
 
-/** The lowest the cloud's base comes, where a sweater's neck starts. */
-export const CLOUD_BASE = grown(120, 131.9)[1];
+/** How far the cloud reaches above the body's origin: the top of its highest lobe (outline y 55). */
+export const CLOUD_TOP = -grown(120, onBoard(55))[1];
+
+/** The lowest the cloud's base comes (outline y 167.3, its base's midpoint), where a sweater's neck starts. */
+export const CLOUD_BASE = grown(120, onBoard(167.3))[1];
 
 /** Rig units per pixel of the render of Claude the board traced its body from. */
 const PX = K / 2.43;
@@ -92,30 +99,31 @@ const PX = K / 2.43;
 const renderY = (y: number): number => rig(0, 197.9 + (y - 665) / 2.43)[1];
 
 /**
- * The neck under the cloud, on Claude's torso: 7.17 render pixels narrower
+ * The neck under the cloud, on Claude's torso: 14.35 render pixels narrower
  * each side than the shoulders, its sides running straight down to render
  * y 500, then flaring out to the shoulders by 528.
  */
 export const CLOUD_NECK = {
-  slim: (55 - (382.83 - 287.17) / 2) * PX,
+  slim: (55 - (375.65 - 294.35) / 2) * PX,
   to: renderY(500),
   via: renderY(518),
   out: renderY(528),
 };
 
-/** A face point on the board (its face group: dropped 12, at 0.9 about (120, 138)), grown with the head, in rig space. */
+/** A face point on the board (its face group: dropped 12, at `SIZE` about (120, 138)), grown with the head, in rig space. */
 const face = (x: number, y: number): [number, number] =>
-  grown(120 + 0.9 * (x - 120), 138 + 0.9 * (y + 12 - 138));
+  grown(120 + SIZE * (x - 120), 138 + SIZE * (y + 12 - 138));
 
 /** The board's right eye, which the face is placed by. */
 const EYE = face(132, 78);
 
 /**
  * Where its face sits and how big it is, against Claude's: placed by the
- * board's eyes, and bigger than Claude's, mouth and all, growing with the head.
+ * board's eyes, and sized with the head, mouth and all (1.15 of Claude's on
+ * a head at 0.9, before growing).
  */
 export const CLOUD_FACE = {
-  scale: 1.15 * GROW,
+  scale: (1.15 / 0.9) * SIZE * GROW,
   eyeX: EYE[0],
   eyeY: EYE[1],
 };
@@ -130,7 +138,7 @@ const STRIPES: readonly (readonly [number, number])[][] = [
   [face(124.9, 48.0), face(134.4, 39.7), face(147.2, 51.8)],
 ];
 /** The stripes' width. */
-const STRIPE_W = 4.4 * 0.9 * GROW * K;
+const STRIPE_W = 4.4 * SIZE * GROW * K;
 /** How far the hair slides toward the side it faces, a fraction of the face's own turn. */
 const HAIR_TURN = 1;
 
