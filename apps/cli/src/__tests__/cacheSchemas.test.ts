@@ -112,15 +112,19 @@ describe('what the CLI writes fits its schema', () => {
   });
 
   it.each([
-    ['update.schema.json', { checkedAt: 1, latest: null, error: 'offline' }],
+    ['update.schema.json', { schema: 1, checkedAt: 1, latest: null, error: 'offline' }],
     [
       'update.schema.json',
       {
+        schema: 1,
         checkedAt: 1,
         latest: { version: '0.8.0', tarball: 'https://x/t.tgz', integrity: 'sha512-x' },
       },
     ],
-    ['models-dev.schema.json', { fetchedAt: 1, providers: { anthropic: { models: {} } } }],
+    [
+      'models-dev.schema.json',
+      { schema: 1, fetchedAt: 1, providers: { anthropic: { models: {} } } },
+    ],
   ])('%s takes %j', (schema, value) => {
     expect(validator(schema)(value)).toBe(true);
   });
@@ -128,7 +132,10 @@ describe('what the CLI writes fits its schema', () => {
   it.each([
     ['limits.schema.json', { schema: 1 }],
     ['usage-month.schema.json', { schema: 1, harness: 'claude', strings: [], transcripts: [[0]] }],
-    ['update.schema.json', { checkedAt: '1', latest: null }],
+    ['update.schema.json', { schema: 1, checkedAt: '1', latest: null }],
+    ['update.schema.json', { checkedAt: 1, latest: null }],
+    ['update.schema.json', { schema: 1.5, checkedAt: 1, latest: null }],
+    ['models-dev.schema.json', { schema: 0, fetchedAt: 1, providers: {} }],
   ])('%s turns down %j', (schema, value) => {
     expect(validator(schema)(value)).toBe(false);
   });

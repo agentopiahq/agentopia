@@ -15,7 +15,17 @@ type disagree.
 | `models.dev.json`                 | `models-dev.schema.json`     | prices, as models.dev last gave them             |
 | `update.json`                     | `update.schema.json`         | npm's last answer about a newer version          |
 
-The `schema` field in a file is its format's version, not a link to these. The
-usage cache's `usage/<harness>-<YYYY-MM>.seen` files are not JSON: each is that
-month's response fingerprints packed end to end as raw bytes, so it has no
+## Versions
+
+Every file carries its format's version in a `schema` field: a whole number
+from 1 (`CacheVersion` in `src/cacheVersion.ts`). Raise it by one whenever a
+file's shape changes, and give its reader a way to read the version before,
+or, where the file can be read again from its source, to start afresh. Never
+change a shape without raising its version. `update.json` and `models.dev.json`
+had no version before 1: their readers take a file without one as version 1.
+
+## Not JSON
+
+The usage cache's `usage/<harness>-<YYYY-MM>.seen` files are not JSON: each is
+that month's response fingerprints packed end to end as raw bytes, so it has no
 schema.

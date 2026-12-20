@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
+import { CacheVersion } from '../cacheVersion';
 import { agentopiaHome } from '../paths';
 import { VERSION } from '../version';
 import { Fetch, REGISTRY, Release, downloadRelease, fetchLatest } from './registry';
@@ -52,8 +53,12 @@ export function isCheckout(bundleDir: string): boolean {
   return existsSync(join(bundleDir, '..', 'src', 'index.ts'));
 }
 
+/** The shape of `update.json`. Files from before versions had none: they are this one. */
+export const UPDATE_SCHEMA = 1;
+
 /** `update.json`: the last answer from npm, kept between runs. */
 export interface Checked {
+  schema: CacheVersion;
   checkedAt: number;
   /** Null when the check failed. */
   latest: Release | null;
@@ -94,17 +99,20 @@ export class Updater {
   /** npm's last answer, as kept on disk: what `agentopia doctor` reports. */
   lastCheck(): Checked | null {
     try {
-      const parsed = JSON.parse(readFileSync(this.cachePath, 'utf8')) as Checked;
-      return typeof parsed.checkedAt === 'number' ? parsed : null;
+      const parsed = JSON.parse(readFileSync(this.cachePath, 'utf8')) as Partial<Checked>;
+      const schema = parsed.schema ?? UPDATE_SCHEMA;
+      return schema === UPDATE_SCHEMA && typeof parsed.checkedAt === 'number'
+        ? ({ ...parsed, schema } as Checked)
+        : null;
     } catch {
       return null;
     }
   }
 
-  private writeChecked(checked: Checked): void {
+  private writeChecked(checked: Omit<Checked, 'schema'>): void {
     try {
       mkdirSync(dirname(this.cachePath), { recursive: true });
-      writeFileSync(this.cachePath, `${JSON.stringify(checked)}\n`);
+      writeFileSync(this.cachePath, `${JSON.stringify({ schema: UPDATE_SCHEMA, ...checked })}\n`);
     } catch {
       // A cache that cannot be written only means asking npm again sooner.
     }

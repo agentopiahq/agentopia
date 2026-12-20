@@ -3,12 +3,18 @@
   "title": "~/.agentopia/cache/board/archives.json",
   "type": "object",
   "properties": {
-    "schema": { "type": "number" },
+    "schema": { "$ref": "#/definitions/CacheVersion" },
     "version": { "type": "string" },
     "archives": { "type": "object", "additionalProperties": {} }
   },
   "required": ["schema", "version", "archives"],
   "additionalProperties": false,
   "description": "`board/archives.json`: each harness's app archive, as its source keeps it (Claude's: `[path, { mtimeMs, sessions, archived }]` per desktop record).",
-  "definitions": {}
+  "definitions": {
+    "CacheVersion": {
+      "type": "integer",
+      "description": "The format version every file in `~/.agentopia/cache` carries in its `schema` field: a whole number from 1, raised by one whenever the file's shape changes. A reader that meets another version either migrates it or, where the file only saves work (it can be read again from its source), starts afresh.",
+      "minimum": 1
+    }
+  }
 }

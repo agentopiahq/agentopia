@@ -3,6 +3,7 @@
   "title": "~/.agentopia/cache/update.json",
   "type": "object",
   "properties": {
+    "schema": { "$ref": "#/definitions/CacheVersion" },
     "checkedAt": { "type": "number" },
     "latest": {
       "anyOf": [{ "$ref": "#/definitions/Release" }, { "type": "null" }],
@@ -10,10 +11,15 @@
     },
     "error": { "type": "string", "description": "Why it failed, when it did." }
   },
-  "required": ["checkedAt", "latest"],
+  "required": ["schema", "checkedAt", "latest"],
   "additionalProperties": false,
   "description": "`update.json`: the last answer from npm, kept between runs.",
   "definitions": {
+    "CacheVersion": {
+      "type": "integer",
+      "description": "The format version every file in `~/.agentopia/cache` carries in its `schema` field: a whole number from 1, raised by one whenever the file's shape changes. A reader that meets another version either migrates it or, where the file only saves work (it can be read again from its source), starts afresh.",
+      "minimum": 1
+    },
     "Release": {
       "type": "object",
       "properties": {
