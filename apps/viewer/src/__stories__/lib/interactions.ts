@@ -8,6 +8,7 @@ import {
   choreographyFor,
 } from '@agentopia/core';
 
+import { agentOf } from './agent';
 import { Moment, mountMoments } from './moments';
 import {
   approvalDeniedScenario,
@@ -24,8 +25,6 @@ import {
  * human, with the pets. Each cell is the real floor, found and framed up close (see
  * `lib/moments.ts`), so the grid is the checklist for how every meeting looks.
  */
-
-const registry = choreographyFor('claude');
 
 const CAT = 'pet/cat';
 const DOG = 'pet/dog';
@@ -294,7 +293,17 @@ const CELL = { w: 300, h: 220 };
 /**
  * One moment on its own, as a story: each searches the real floor (several
  * idle-life runs, for some) for its moment, too slow to load many as a grid.
+ * Drawn with the agent picked in the toolbar (`./agent.ts`).
  */
 export const interaction = (moment: Moment) => ({
-  render: () => mountMoments({ moments: [moment], registry, cols: 1, cell: CELL }),
+  render: (_args: unknown, context: { globals: Record<string, unknown> }) => {
+    const agent = agentOf(context);
+    return mountMoments({
+      moments: [moment],
+      registry: choreographyFor(agent),
+      harness: agent,
+      cols: 1,
+      cell: CELL,
+    });
+  },
 });

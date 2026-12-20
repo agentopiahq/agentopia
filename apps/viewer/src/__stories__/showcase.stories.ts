@@ -1,4 +1,4 @@
-import { OFFICE_IDLE_LIFE, choreographyFor } from '@agentopia/core';
+import { OFFICE_IDLE_LIFE } from '@agentopia/core';
 
 import { mountStory } from './lib/harness';
 import { showcaseScenario } from './lib/scenarios';
@@ -12,7 +12,8 @@ import { showcaseScenario } from './lib/scenarios';
  * point is the pacing — helpers filing in, the walk over to the human for
  * approval, the slump when the tests fail, the badges flipping on the desks.
  * It is also the one story with the office's idle life on, so the floor is as
- * lived in as the real one; the event stories leave it off.
+ * lived in as the real one; the event stories leave it off. Claude Code and
+ * Codex share it, each session staged by its own harness, as on the floor.
  */
 export default {
   title: 'Showcase',
@@ -22,7 +23,6 @@ export const Office = {
   render: () =>
     mountStory({
       scenario: showcaseScenario(),
-      registry: choreographyFor('claude'),
       phase: 'full',
       idleLife: OFFICE_IDLE_LIFE,
     }),

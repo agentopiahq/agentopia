@@ -3,7 +3,6 @@ import {
   EVENT_KINDS,
   OFFICE_IDLE_LIFE,
   OfficeFrame,
-  choreographyFor,
   manualClock,
   seededRng,
 } from '@agentopia/core';
@@ -18,7 +17,6 @@ function play(): OfficeFrame[] {
   const director = new Director({
     clock,
     rng: seededRng(7),
-    choreography: choreographyFor('claude'),
     idleLife: OFFICE_IDLE_LIFE,
   });
   let next = 0;
@@ -27,7 +25,7 @@ function play(): OfficeFrame[] {
     clock.set(start + t);
     while (next < scenario.events.length && scenario.events[next].event.ts <= start + t) {
       const timed = scenario.events[next];
-      director.ingest({ seq: next, event: timed.event, bus: timed.bus });
+      director.ingest({ seq: next, event: timed.event, bus: timed.bus, harness: timed.harness });
       next += 1;
     }
     frames.push(director.frame());
@@ -98,6 +96,13 @@ describe('showcase scenario', () => {
       expect(phasesOf('c')).toContain('awaiting_approval');
       expect(phasesOf('c')).toContain('waiting_on_user');
       expect(phasesOf('b')).toContain('waiting_on_user');
+    });
+
+    it('seats Claude Code and Codex side by side', () => {
+      const harnesses = new Set(
+        everyActor.filter((actor) => actor.role === 'lead').map((actor) => actor.harness)
+      );
+      expect([...harnesses].sort()).toEqual(['claude', 'codex']);
     });
 
     it('works at the desk, asks the human, and files at the cabinets', () => {

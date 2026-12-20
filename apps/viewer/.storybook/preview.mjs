@@ -1,3 +1,4 @@
+import { agentGlobal } from '../src/__stories__/lib/agent';
 import { themeGlobal, withTheme } from '../src/__stories__/lib/theme';
 
 export const parameters = {
@@ -10,8 +11,8 @@ export const parameters = {
   },
 };
 
-export const globalTypes = themeGlobal;
+export const globalTypes = { ...themeGlobal, ...agentGlobal };
 
-export const initialGlobals = { theme: 'none' };
+export const initialGlobals = { theme: 'none', agent: 'claude' };
 
 export const decorators = [withTheme];

@@ -35,6 +35,8 @@ export interface TimedEvent {
   event: AgentopiaEvent;
   /** Which session the event belongs to. One-session scenarios leave it out. */
   bus?: string;
+  /** The harness that recorded it (`codex`), as the server tags it; the story's if left out. */
+  harness?: string;
 }
 
 export interface Scenario {
@@ -54,7 +56,13 @@ export interface Scenario {
 
 export interface StoryOptions {
   scenario: Scenario;
-  registry: ChoreographyRegistry;
+  /**
+   * The staging for every session. Left out, each session is staged by its
+   * own harness's registry, as on the real floor.
+   */
+  registry?: ChoreographyRegistry;
+  /** The harness of every event that names none (`claude` unless a story says). */
+  harness?: string;
   phase: Phase;
   /**
    * The office's idle life: residents, and the pets where the director has
@@ -149,7 +157,7 @@ interface Run {
 }
 
 function freshRun(options: StoryOptions): Run {
-  const { scenario, registry, idleLife, talk } = options;
+  const { scenario, registry, idleLife, talk, harness } = options;
   const start = scenario.events[0]?.event.ts ?? 0;
   const clock = manualClock(start);
   const director = new Director({
@@ -163,7 +171,12 @@ function freshRun(options: StoryOptions): Run {
   const feed = (t: number): void => {
     while (next < scenario.events.length && scenario.events[next].event.ts <= start + t) {
       const timed = scenario.events[next];
-      director.ingest({ seq: next, event: timed.event, bus: timed.bus });
+      director.ingest({
+        seq: next,
+        event: timed.event,
+        bus: timed.bus,
+        harness: timed.harness ?? harness,
+      });
       next += 1;
     }
   };
@@ -421,7 +434,8 @@ function frameCloseup(renderer: CartoonRenderer, options: StoryOptions, run: Run
 export function phaseStory(
   phase: Phase,
   scenario: () => Scenario,
-  registry: ChoreographyRegistry
+  registry: ChoreographyRegistry,
+  harness?: string
 ): { render: () => HTMLElement } {
-  return { render: () => mountStory({ scenario: scenario(), registry, phase }) };
+  return { render: () => mountStory({ scenario: scenario(), registry, harness, phase }) };
 }
