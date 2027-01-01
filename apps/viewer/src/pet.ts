@@ -614,12 +614,11 @@ function drawHead(g: Ctx, kind: PetKind, pose: PetPose, id: string, clock: numbe
   const c = b.coat;
   const r = b.head.r;
   const shapes: Path2D[] = [ellipsePath(0, 0, r, r * 0.92)];
-  let ears: Path2D[] = [];
   let snout: Path2D | null = null;
   if (kind === 'cat') {
     // Flattened back, the tips swing down behind the head.
     const back = pose.earsBack === true;
-    ears = [
+    const ears = [
       earShape(
         { x: -r * 0.78, y: -r * 0.45 },
         { x: -r * 0.12, y: -r * 0.86 },

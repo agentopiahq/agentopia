@@ -392,7 +392,7 @@ export class RecordedBoard implements BoardSource {
   }
 
   private async read(id: string, info: Stats, month: string): Promise<void> {
-    let read: BusOnBoard | null = null;
+    let read: BusOnBoard | null;
     try {
       read = readBoardEntry(id, await readFile(busPath(id), 'utf8'));
     } catch {

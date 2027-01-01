@@ -137,7 +137,7 @@ export class VersionStore {
           .sort((a, b) => (isNewer(a, b) ? -1 : 1))[0]
       : undefined;
     const kept = new Set([...keep, ...(current ? [current] : []), ...(fallback ? [fallback] : [])]);
-    let entries: string[] = [];
+    let entries: string[];
     try {
       entries = readdirSync(this.root);
     } catch {

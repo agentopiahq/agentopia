@@ -148,7 +148,7 @@ export class OfficeLimits implements LimitsSource {
   private async ask(slot: Slot): Promise<void> {
     const now = this.now();
     slot.checkedAt = now;
-    let limits: PlanLimits | null = null;
+    let limits: PlanLimits | null;
     try {
       limits = await slot.reader.read(now);
     } catch {
