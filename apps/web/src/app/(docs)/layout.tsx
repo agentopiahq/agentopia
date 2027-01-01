@@ -30,7 +30,8 @@ export default function DocsRootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="en" suppressHydrationWarning>
       <body className="flex min-h-screen flex-col">
-        <RootProvider>{children}</RootProvider>
+        {/* No `d` key to switch the theme: it is easy to hit by accident. */}
+        <RootProvider theme={{ hotKey: false }}>{children}</RootProvider>
         <Analytics />
       </body>
     </html>

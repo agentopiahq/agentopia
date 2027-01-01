@@ -586,7 +586,6 @@ export class PetLife {
       const d = dist(pos, w);
       if (d > left) {
         pos = { x: pos.x + ((w.x - pos.x) * left) / d, y: pos.y + ((w.y - pos.y) * left) / d };
-        left = 0;
         break;
       }
       pos = { ...w };
