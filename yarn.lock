@@ -152,9 +152,9 @@ __metadata:
     eslint: "npm:^10.17.0"
     eslint-plugin-jest: "npm:^29.19.0"
     eslint-plugin-storybook: "npm:^11.1.2"
-    fumadocs-core: "npm:16.20.5"
-    fumadocs-mdx: "npm:16.1.2"
-    fumadocs-ui: "npm:@fumadocs/base-ui@16.20.5"
+    fumadocs-core: "npm:17.0.9"
+    fumadocs-mdx: "npm:16.1.7"
+    fumadocs-ui: "npm:17.0.9"
     jest: "npm:^30.5.2"
     jest-environment-jsdom: "npm:^30.5.2"
     minimatch: "npm:^11.0.33"
@@ -1531,10 +1531,10 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@fumari/image-size@npm:^0.1.1":
-  version: 0.1.1
-  resolution: "@fumari/image-size@npm:0.1.1"
-  checksum: 10c0/80f645cfffd67f3fd4e25897e2a0c1f65c0f4a786b512c48b0f0c897d5d6e19779b4b1467aae1e0012650bc1a9ee63478775cf93dc05a3de617c32278ce34624
+"@fumari/image-size@npm:^0.1.4":
+  version: 0.1.4
+  resolution: "@fumari/image-size@npm:0.1.4"
+  checksum: 10c0/23bf5b365ad6fde364606c8b72a96b7caf10304ded6a9c5161485d23213d8b45248bfb4e6ba7fe2c592e5516861b7aedf75888dc1c012b5fa38659c4e8d09db2
   languageName: node
   linkType: hard
 
@@ -3269,6 +3269,13 @@ __metadata:
   languageName: node
   linkType: hard
 
+"@pierre/highlights@npm:^0.7.0":
+  version: 0.7.0
+  resolution: "@pierre/highlights@npm:0.7.0"
+  checksum: 10c0/a90b074892b5e631e2f5952a332e03ad852bdcf260c1f27033618b7da1eb00acf24ce3a1f23c585a77859c767cd1eba441bb82ff3d71968bbb5da98d673092f2
+  languageName: node
+  linkType: hard
+
 "@pkgr/core@npm:^0.2.9":
   version: 0.2.9
   resolution: "@pkgr/core@npm:0.2.9"
@@ -3463,76 +3470,13 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@shikijs/core@npm:4.6.1":
-  version: 4.6.1
-  resolution: "@shikijs/core@npm:4.6.1"
-  dependencies:
-    "@shikijs/primitive": "npm:4.6.1"
-    "@shikijs/types": "npm:4.6.1"
-    "@shikijs/vscode-textmate": "npm:^10.1.0"
-    "@types/hast": "npm:^3.0.5"
-    hast-util-to-html: "npm:^9.0.6"
-  checksum: 10c0/e84d98fcbf36b04e18769e45b8779f30cae594c1b9280e36ea7a6a5668c8ebe6fd556ecc76b2c7083f23d5ad055fa0676df9ec9c35a95c02035abed1a77bb11e
-  languageName: node
-  linkType: hard
-
-"@shikijs/engine-javascript@npm:4.6.1":
-  version: 4.6.1
-  resolution: "@shikijs/engine-javascript@npm:4.6.1"
-  dependencies:
-    "@shikijs/types": "npm:4.6.1"
-    "@shikijs/vscode-textmate": "npm:^10.1.0"
-    oniguruma-to-es: "npm:^4.3.6"
-  checksum: 10c0/b248a2ebc93aee178b9240ad65e544aed6c24296c9fdd13ddb6bd25d7f6a0ba3f6223180ede4acb4973e715e426a0eeb63d83c69ba9ee22dd9531b72c0f18de3
-  languageName: node
-  linkType: hard
-
-"@shikijs/engine-oniguruma@npm:4.6.1":
-  version: 4.6.1
-  resolution: "@shikijs/engine-oniguruma@npm:4.6.1"
-  dependencies:
-    "@shikijs/types": "npm:4.6.1"
-    "@shikijs/vscode-textmate": "npm:^10.1.0"
-  checksum: 10c0/e3f670dae10531593bb6bcd506f8d9f95435277a7af096e9ed0074d3f78e6944c5ee1bb03fc036d7e8bcca3b05f084a523f49a1fbd02ea4bfeb653e0e9dea0d4
-  languageName: node
-  linkType: hard
-
-"@shikijs/langs@npm:4.6.1":
-  version: 4.6.1
-  resolution: "@shikijs/langs@npm:4.6.1"
-  dependencies:
-    "@shikijs/types": "npm:4.6.1"
-  checksum: 10c0/17629f303dcbdbfeef162685103f83ef43bdba340433cabccfcee5d02058236c7611fbda3759c84db1ae4ce05e213218f31c40427a0842231213cba270121bd5
-  languageName: node
-  linkType: hard
-
-"@shikijs/primitive@npm:4.6.1":
-  version: 4.6.1
-  resolution: "@shikijs/primitive@npm:4.6.1"
-  dependencies:
-    "@shikijs/types": "npm:4.6.1"
-    "@shikijs/vscode-textmate": "npm:^10.1.0"
-    "@types/hast": "npm:^3.0.5"
-  checksum: 10c0/a44a9de5909664a59b520313a1dbb626148b747e08fdf957c671099359c958d6f9c7647e421d88cfa43d5a316d42a0c6f1609d98032d8db8760cbdf7a076e9b8
-  languageName: node
-  linkType: hard
-
-"@shikijs/themes@npm:4.6.1":
-  version: 4.6.1
-  resolution: "@shikijs/themes@npm:4.6.1"
-  dependencies:
-    "@shikijs/types": "npm:4.6.1"
-  checksum: 10c0/9df83d40d1bf6f8edecd16389c934e5339cc06f96f3ed3db8ae17dad56be281d0b34e8302002cf8930929ee8f1b2197467a37ed5e2b9d3c28e05db760e837fa7
-  languageName: node
-  linkType: hard
-
-"@shikijs/types@npm:4.6.1":
-  version: 4.6.1
-  resolution: "@shikijs/types@npm:4.6.1"
+"@shikijs/types@npm:^4.6.0":
+  version: 4.8.3
+  resolution: "@shikijs/types@npm:4.8.3"
   dependencies:
     "@shikijs/vscode-textmate": "npm:^10.1.0"
     "@types/hast": "npm:^3.0.5"
-  checksum: 10c0/55d347cf6f732d5aa4412d36f558d9ce38421fccb66b315c6038e5ac66bd2a627ad5ad43f56f58e9d37fe03a789fcd9d3b7011138510436b4ff9cc5099a94f17
+  checksum: 10c0/e203e84b1fcb1a0ac239bacdda941a5521e04c34a0f5a350edb7e5aab78c021c9cd81091246c1d7ced08fdcbcdc992e47df55506a2f17311c07792298cb3847b
   languageName: node
   linkType: hard
 
@@ -6938,11 +6882,13 @@ __metadata:
   languageName: node
   linkType: hard
 
-"fumadocs-core@npm:16.20.5":
-  version: 16.20.5
-  resolution: "fumadocs-core@npm:16.20.5"
+"fumadocs-core@npm:17.0.9":
+  version: 17.0.9
+  resolution: "fumadocs-core@npm:17.0.9"
   dependencies:
-    "@fumari/image-size": "npm:^0.1.1"
+    "@fumari/image-size": "npm:^0.1.4"
+    "@pierre/highlights": "npm:^0.7.0"
+    "@shikijs/types": "npm:^4.6.0"
     acorn: "npm:^8.19.0"
     acorn-jsx: "npm:^5.3.2"
     estree-util-value-to-estree: "npm:^3.5.0"
@@ -6957,19 +6903,18 @@ __metadata:
     remark-gfm: "npm:^4.0.1"
     remark-rehype: "npm:^11.1.2"
     scroll-into-view-if-needed: "npm:^3.2.1"
-    shiki: "npm:^4.6.0"
     tinyglobby: "npm:^0.2.17"
     unified: "npm:^11.0.5"
     vfile: "npm:^6.0.3"
     yaml: "npm:^2.9.1"
     zbsearch: "npm:^4.0.4"
   peerDependencies:
+    "@fumari/oxc-wasm": 0.x.x
     "@mdx-js/mdx": "*"
     "@mixedbread/sdk": 0.x.x
     "@modelcontextprotocol/server": 2.x.x
     "@orama/core": 1.x.x
     "@oramacloud/client": 2.x.x
-    "@pierre/highlights": 0.x.x
     "@tanstack/react-router": 1.x.x
     "@types/estree-jsx": "*"
     "@types/hast": "*"
@@ -6983,9 +6928,12 @@ __metadata:
     react: ^19.2.0
     react-dom: ^19.2.0
     react-router: 7.x.x || 8.x.x
+    shiki: ^4.6.0
     waku: "*"
     zod: 4.x.x
   peerDependenciesMeta:
+    "@fumari/oxc-wasm":
+      optional: true
     "@mdx-js/mdx":
       optional: true
     "@mixedbread/sdk":
@@ -6995,8 +6943,6 @@ __metadata:
     "@orama/core":
       optional: true
     "@oramacloud/client":
-      optional: true
-    "@pierre/highlights":
       optional: true
     "@tanstack/react-router":
       optional: true
@@ -7024,17 +6970,19 @@ __metadata:
       optional: true
     react-router:
       optional: true
+    shiki:
+      optional: true
     waku:
       optional: true
     zod:
       optional: true
-  checksum: 10c0/a65a6fb53eff932bbd23481512de38b6c77c95fb6d4bd74592e8181b8e293dbeec4d46e4de7a4501745c8a9a19ad71ebf49739da01ab5040c541f58c566e2c2c
+  checksum: 10c0/ce6cb03736ad403d34aa3863d2084be0df7467a25fda4269d29b1176db478c3a77a39d0a8f3c2e312305a829a954ca0157ed5ed2fd57a0112a5cde96ba2ea90e
   languageName: node
   linkType: hard
 
-"fumadocs-mdx@npm:16.1.2":
-  version: 16.1.2
-  resolution: "fumadocs-mdx@npm:16.1.2"
+"fumadocs-mdx@npm:16.1.7":
+  version: 16.1.7
+  resolution: "fumadocs-mdx@npm:16.1.7"
   dependencies:
     "@fumari/oxc-wasm": "npm:^0.1.0"
     "@mdx-js/mdx": "npm:^3.1.1"
@@ -7056,7 +7004,7 @@ __metadata:
     "@types/mdx": "*"
     "@types/react": "*"
     "@vitejs/plugin-rsc": ^0.5.34
-    fumadocs-core: ^16.18.3
+    fumadocs-core: ^16.18.3 || ^17.0.0
     mdast-util-directive: "*"
     next: ^15.3.0 || ^16.0.0
     react: ^19.2.0
@@ -7086,13 +7034,13 @@ __metadata:
       optional: true
     vite:
       optional: true
-  checksum: 10c0/a30805ec36e3dd85dc6b8305e01af32f759db48e1e4f3b70af4286478a2caded87b278db161d1c448a0463613b15761c0c4967fb031943763324dda8a744039c
+  checksum: 10c0/9f5534a7fcc2caa02207c40b239a0951dc1ffc339933b756dab8f864ac29b2eb24ea92946f7f2866660e28d0d9d25e7953e5f3a8c319dc9e77ff1685b6217468
   languageName: node
   linkType: hard
 
-"fumadocs-ui@npm:@fumadocs/base-ui@16.20.5":
-  version: 16.20.5
-  resolution: "@fumadocs/base-ui@npm:16.20.5"
+"fumadocs-ui@npm:17.0.9":
+  version: 17.0.9
+  resolution: "fumadocs-ui@npm:17.0.9"
   dependencies:
     "@base-ui/react": "npm:^1.9.0"
     "@fuma-translate/react": "npm:^1.0.2"
@@ -7102,11 +7050,10 @@ __metadata:
     next-themes: "npm:^0.4.6"
     react-remove-scroll: "npm:^2.7.2"
     scroll-into-view-if-needed: "npm:^3.2.1"
-    shiki: "npm:^4.6.0"
   peerDependencies:
     "@types/mdx": "*"
     "@types/react": "*"
-    fumadocs-core: 16.20.5
+    fumadocs-core: 17.0.9
     next: 16.x.x
     react: ^19.2.0
     react-dom: ^19.2.0
@@ -7120,7 +7067,7 @@ __metadata:
       optional: true
     takumi-js:
       optional: true
-  checksum: 10c0/17c4894827fde2d9499d6d72e28720103ebb69311a95c8efee6d67f8717b5bb25a0c9b76322cc5e1691b3dbe4e7f5e7db96ae16b98701022cb8877447316491e
+  checksum: 10c0/02eb6b063b449723d1b4664c509f3d88063dafa60e0dd0e838d53632a9156a0e986f8bc76fc2997c8a2f2bdcb7d45568b4589a04f211b235c429a5b48a31412f
   languageName: node
   linkType: hard
 
@@ -7536,25 +7483,6 @@ __metadata:
     unist-util-position: "npm:^5.0.0"
     zwitch: "npm:^2.0.0"
   checksum: 10c0/cc52a1bcdfc11bf8f209cb0fa135dcae429986f5bc2c62ec44f5c4392d16d51ad8879a659af393472451c23aabadda043f91e434ef341d8422e8116a4096da96
-  languageName: node
-  linkType: hard
-
-"hast-util-to-html@npm:^9.0.6":
-  version: 9.0.7
-  resolution: "hast-util-to-html@npm:9.0.7"
-  dependencies:
-    "@types/hast": "npm:^3.0.0"
-    "@types/unist": "npm:^3.0.0"
-    ccount: "npm:^2.0.0"
-    comma-separated-tokens: "npm:^2.0.0"
-    hast-util-whitespace: "npm:^3.0.0"
-    html-void-elements: "npm:^3.0.0"
-    mdast-util-to-hast: "npm:^13.0.0"
-    property-information: "npm:^7.0.0"
-    space-separated-tokens: "npm:^2.0.0"
-    stringify-entities: "npm:^4.0.0"
-    zwitch: "npm:^2.0.4"
-  checksum: 10c0/98ce3c5eb672c2a4a42ed2569bb6d9b0dd0fa07220e4f1dc3063c6613b25324d916f4a4cbfd86528fccba6d73918393156fa13b97fc7048887ceb5ceac7303d9
   languageName: node
   linkType: hard
 
@@ -10234,24 +10162,6 @@ __metadata:
   languageName: node
   linkType: hard
 
-"oniguruma-parser@npm:^0.12.2":
-  version: 0.12.2
-  resolution: "oniguruma-parser@npm:0.12.2"
-  checksum: 10c0/fe5255d2cd5a6b845d5a0abe1725898ef40cea5522290dba6ccc08cc388891e9e8007af4baa5059942b786ad44b2b677ef25948039c9ba3f057bd35d2c52076a
-  languageName: node
-  linkType: hard
-
-"oniguruma-to-es@npm:^4.3.6":
-  version: 4.3.6
-  resolution: "oniguruma-to-es@npm:4.3.6"
-  dependencies:
-    oniguruma-parser: "npm:^0.12.2"
-    regex: "npm:^6.1.0"
-    regex-recursion: "npm:^6.0.2"
-  checksum: 10c0/044e08b98e706987c2882ccf228de2a671de4aff33e3bd370da137ba599c0d520549625ad26ecc8898502445c991e19f106f584e94382262ba2af02c908ca3cf
-  languageName: node
-  linkType: hard
-
 "optionator@npm:^0.9.3":
   version: 0.9.4
   resolution: "optionator@npm:0.9.4"
@@ -10998,31 +10908,6 @@ __metadata:
   languageName: node
   linkType: hard
 
-"regex-recursion@npm:^6.0.2":
-  version: 6.0.2
-  resolution: "regex-recursion@npm:6.0.2"
-  dependencies:
-    regex-utilities: "npm:^2.3.0"
-  checksum: 10c0/68e8b6889680e904b75d7f26edaf70a1a4dc1087406bff53face4c2929d918fd77c72223843fe816ac8ed9964f96b4160650e8d5909e26a998c6e9de324dadb1
-  languageName: node
-  linkType: hard
-
-"regex-utilities@npm:^2.3.0":
-  version: 2.3.0
-  resolution: "regex-utilities@npm:2.3.0"
-  checksum: 10c0/78c550a80a0af75223244fff006743922591bd8f61d91fef7c86b9b56cf9bbf8ee5d7adb6d8991b5e304c57c90103fc4818cf1e357b11c6c669b782839bd7893
-  languageName: node
-  linkType: hard
-
-"regex@npm:^6.1.0":
-  version: 6.1.0
-  resolution: "regex@npm:6.1.0"
-  dependencies:
-    regex-utilities: "npm:^2.3.0"
-  checksum: 10c0/6e0ee2a1c17d5a66dc1120dfc51899dedf6677857e83a0df4d5a822ebb8645a54a079772efc1ade382b67aad35e4e22b5bd2d33c05ed28b0e000f8f57eb0aec1
-  languageName: node
-  linkType: hard
-
 "regexp.prototype.flags@npm:^1.5.3, regexp.prototype.flags@npm:^1.5.4":
   version: 1.5.4
   resolution: "regexp.prototype.flags@npm:1.5.4"
@@ -11560,22 +11445,6 @@ __metadata:
   version: 1.12.0
   resolution: "shell-quote@npm:1.12.0"
   checksum: 10c0/1605a4ed6a758bf13de7cb8197a4184d8015f7a4dbdcd6cd4a717d5b30b3ae7666300cc4ae7f3155cf80ace9739e9e82061ee5aa1a648f53f5fab31a220816d0
-  languageName: node
-  linkType: hard
-
-"shiki@npm:^4.6.0":
-  version: 4.6.1
-  resolution: "shiki@npm:4.6.1"
-  dependencies:
-    "@shikijs/core": "npm:4.6.1"
-    "@shikijs/engine-javascript": "npm:4.6.1"
-    "@shikijs/engine-oniguruma": "npm:4.6.1"
-    "@shikijs/langs": "npm:4.6.1"
-    "@shikijs/themes": "npm:4.6.1"
-    "@shikijs/types": "npm:4.6.1"
-    "@shikijs/vscode-textmate": "npm:^10.1.0"
-    "@types/hast": "npm:^3.0.5"
-  checksum: 10c0/373f9a33c1c569f6d371b6d8c1c9749ec9458f307560497637520db5508217cef53dc3e822ae63a2c0a9836f0e11beb07faf1cba29ce7c1fe4af375ff1175ec4
   languageName: node
   linkType: hard
 
@@ -13187,7 +13056,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"zwitch@npm:^2.0.0, zwitch@npm:^2.0.4":
+"zwitch@npm:^2.0.0":
   version: 2.0.4
   resolution: "zwitch@npm:2.0.4"
   checksum: 10c0/3c7830cdd3378667e058ffdb4cf2bb78ac5711214e2725900873accb23f3dfe5f9e7e5a06dcdc5f29605da976fc45c26d9a13ca334d6eea2245a15e77b8fc06e
