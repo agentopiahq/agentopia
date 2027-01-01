@@ -24,7 +24,7 @@ Turborepo monorepo managed with Yarn 4 (Berry) workspaces. Node 20+.
 - `plugins/<harness>` — self-contained plugin payloads, one per agent. **Outside the workspace graph on purpose** — see `plugins/README.md`. `.claude-plugin/marketplace.json` at the repo root publishes `plugins/claude` as `agentopia@agentopiahq` (`/plugin install agentopia --marketplace agentopiahq/agentopia`), and Anthropic's plugin directory lists that folder too; its `README.md` is the listing's description, so keep it user-facing and keep it saying everything the hooks read and write. `yarn version-packages` stamps the CLI's version on each plugin manifest (`scripts/plugin-version.mjs`), since Claude Code updates a marketplace install only when that version changes.
 - `packages/core` — event vocabulary, source adapters, the per-session reducer and the office map over it, the floor plan (a zoned office: meeting room and booths in `ROOMS`, kept clear of every straight walk by a test), choreography registries, and the director (`@agentopia/core`). Pure, no I/O, no runtime dependencies. The director is the sequencer: desks (one per live session), beat queues, walking (routed round the furniture by `route.ts`), dwell minimums, coalescing, lag + hurry, seating, idle life. _What_ each event stages comes from an injected `ChoreographyRegistry` (`src/choreography/`) — an `EventChoreography` per event kind with `pre`/`main`/`post` phases plus lifecycle flags, one registry per harness. All positions are tile-space; renderers are skins.
 - `packages/lib` — shared React components (`@agentopia/lib`).
-- `packages/eslint-config` — flat-config ESLint presets (`base.js`, `typescript.js`, `next.js`, `react-internal.js`, `library.js`). ESLint 9.
+- `packages/eslint-config` — flat-config ESLint presets (`base.js`, `typescript.js`, `next.js`, `react-internal.js`, `library.js`). ESLint 10.
 - `packages/jest-presets` — Jest presets consumed by workspace jest configs.
 - `packages/typescript-config` — shared tsconfig bases.
 
@@ -222,7 +222,7 @@ by degrading rather than throwing, because hooks can be missed.
   is the agent's conversation. `/clear` starts a new harness session inside one run, and
   `claude -c` reuses one harness session across runs. Neither id substitutes for the other,
   so `resolveSessionId` accepts both. Subagents share the bus with their parent.
-- **ESLint 9 flat config.** Configs live in `eslint.config.{js,cjs}` per workspace.
+- **ESLint 10 flat config.** Configs live in `eslint.config.{js,cjs}` per workspace.
   `eslint-plugin-import` is replaced by `eslint-plugin-import-x` — don't reintroduce the old
   plugin. TypeScript packages should extend `@agentopia/eslint-config/typescript.js`, which turns
   off the base `no-unused-vars` and ignores `coverage/`.
